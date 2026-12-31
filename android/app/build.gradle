@@ -1,0 +1,42 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.schoolos.mobile'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.schoolos.mobile'
+        minSdk 26
+        targetSdk 36
+        versionCode 12
+        versionName '1.11.0'
+    }
+
+    def keyPath = System.getenv('SCHOOLOS_KEYSTORE_PATH')
+    if (keyPath) {
+        signingConfigs {
+            release {
+                storeFile file(keyPath)
+                storePassword System.getenv('SCHOOLOS_KEYSTORE_PASSWORD')
+                keyAlias 'schoolos-release'
+                keyPassword System.getenv('SCHOOLOS_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keyPath) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/libschoolos_node.so']
+        }
+    }
+}
