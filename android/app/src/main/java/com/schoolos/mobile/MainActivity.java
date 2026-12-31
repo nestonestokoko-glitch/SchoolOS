@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
     private static final int PICK_FILE = 42, SAVE_FILE = 43;
     private LinearLayout root;
     private WebView web;
+    private AppUpdater appUpdater;
     private android.webkit.ValueCallback<Uri[]> fileCallback;
     private String pendingDownload, pendingCookie;
     private boolean destroyed;
@@ -50,6 +51,7 @@ public class MainActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(root);
+        appUpdater = new AppUpdater(this);
         showLoading(null);
         new Thread(() -> {
             try {
@@ -140,6 +142,7 @@ public class MainActivity extends Activity {
         });
         root.addView(web, new LinearLayout.LayoutParams(-1, -1));
         web.loadUrl(url);
+        appUpdater.checkForUpdates();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -148,6 +151,7 @@ public class MainActivity extends Activity {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             fileCallback = null;
         }
+        if (request == AppUpdater.INSTALL_PERMISSION_REQUEST && appUpdater != null) appUpdater.onInstallPermissionResult();
         if (request == SAVE_FILE && result == RESULT_OK && data != null && data.getData() != null && pendingDownload != null) {
             String address = pendingDownload, cookie = pendingCookie;
             Uri destination = data.getData();
@@ -168,6 +172,11 @@ public class MainActivity extends Activity {
                 finally { if (connection != null) connection.disconnect(); }
             }).start();
         }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (web != null && appUpdater != null) appUpdater.checkForUpdates();
     }
 
     @Override public void onBackPressed() {

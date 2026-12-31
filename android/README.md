@@ -2,7 +2,7 @@
 
 The Android app runs the SchoolOS web app and its SQLite database on the device. It opens directly into the SchoolOS workspace, so it does not ask for a hosted school address or require a MySQL server. The database and uploaded files stay in this app's private storage. Android devices do not automatically sync data with one another or with a hosted MySQL installation.
 
-The app uses the existing package name `com.schoolos.mobile`. Release builds keep the same signing key and increment the version code, so they install as updates over earlier SchoolOS APKs without clearing app data.
+The app uses the existing package name `com.schoolos.mobile`. Release builds keep the same signing key and increment the version code, so they install as updates over earlier SchoolOS APKs without clearing app data. When online, the app checks the latest GitHub release and offers to update the installed SchoolOS app from inside the app.
 
 ## Build
 
@@ -18,6 +18,6 @@ The first build creates a release key under `%LOCALAPPDATA%\SchoolOS\android-sig
 
 ## Install and distribution
 
-The APK is locally signed and can be installed directly. Sideloaded apps may still receive a Play Protect scan or warning. Play Protect verification for public downloads requires publishing through Google Play; an APK signature alone cannot grant that status. The signed AAB is ready for the Play Console submission process, subject to Google review and developer account requirements.
+The APK is locally signed and can be installed directly. For in-app updates outside Google Play, Android requires the user to allow installs from SchoolOS once and confirm each update in the Android installer. Android does not permit a sideloaded app to silently install its own updates. Sideloaded apps may still receive a Play Protect scan or warning. Play Protect verification and automatic Play Store updates require publishing through Google Play; an APK signature alone cannot grant that status. The signed AAB is ready for the Play Console submission process, subject to Google review and developer account requirements.
 
 The local database is stored in Android app-private storage and is not automatically backed up or synced. Back up important school data before removing the app or clearing its storage. Browser development and hosted deployments continue to use MySQL; Android's local SQLite data is separate from those databases.

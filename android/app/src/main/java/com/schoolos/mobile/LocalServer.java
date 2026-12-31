@@ -22,7 +22,7 @@ final class LocalServer {
         if (started) return;
         File data = new File(context.getFilesDir(), "data");
         if (!data.isDirectory() && !data.mkdirs()) throw new Exception("Cannot create local storage");
-        File runtime = new File(context.getFilesDir(), "runtime-11");
+        File runtime = new File(context.getFilesDir(), "runtime-12");
         File complete = new File(runtime, ".complete");
         if (!complete.exists()) {
             if (runtime.exists()) removeTree(runtime);
