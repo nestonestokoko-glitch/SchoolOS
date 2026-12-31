@@ -174,6 +174,11 @@ public class MainActivity extends Activity {
         if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
     }
 
+    @Override protected void onStop() {
+        CookieManager.getInstance().flush();
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
         destroyed = true;
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }

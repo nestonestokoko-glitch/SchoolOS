@@ -8,8 +8,8 @@ android {
         applicationId 'com.schoolos.mobile'
         minSdk 26
         targetSdk 36
-        versionCode 12
-        versionName '1.11.0'
+        versionCode 15
+        versionName '1.13.1'
     }
 
     def keyPath = System.getenv('SCHOOLOS_KEYSTORE_PATH')

@@ -167,7 +167,8 @@ export function Modal({
       'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
     ) || []).filter(el => el.getClientRects().length > 0);
     const firstInput = dialog?.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled])");
-    (firstInput || focusable()[0] || dialog)?.focus();
+    const touchLayout = window.matchMedia("(pointer: coarse), (max-width: 640px)").matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    (touchLayout ? dialog : firstInput || focusable()[0] || dialog)?.focus();
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") { e.preventDefault(); closeRef.current(); }
       if (e.key !== "Tab") return;

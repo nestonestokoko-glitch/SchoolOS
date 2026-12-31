@@ -3,6 +3,10 @@ import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { BrandMark } from "@/components/AppShell";
 import { SchoolIllustration, SchoolScene } from "@/components/SchoolIllustration";
 import { AndroidInstallPrompt } from "@/components/AndroidInstallPrompt";
+import { getSessionContext } from "@/lib/auth";
+import { redirect } from "next/navigation";
+
+export const dynamic = "force-dynamic";
 
 const features: { title: string; copy: string; scene: SchoolScene; tone: string }[] = [
   { title: "Students & families", copy: "Keep admissions, student profiles and guardian contacts together.", scene: "students", tone: "lilac" },
@@ -24,7 +28,14 @@ function FeatureCard({ title, copy, scene, tone }: typeof features[number]) {
   </article>;
 }
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const session = await getSessionContext().catch(() => null);
+  if (session) {
+    if (session.permissions.includes("parent.portal") || session.permissions.includes("student.portal")) redirect("/portal");
+    if (session.isSuperAdmin && !session.schoolId) redirect("/admin");
+    redirect("/dashboard");
+  }
+
   return <div className="public-site">
     <div className="public-masthead">
       <header className="public-header public-container">
