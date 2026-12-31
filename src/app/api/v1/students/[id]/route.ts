@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { RowDataPacket } from "mysql2/promise";
 import { apiError, hasPerm, logAudit, requireSchoolPerm } from "@/lib/auth";
-import { execute, query, queryOne } from "@/lib/db";
+import { execute, query, queryOne, withTransaction } from "@/lib/db";
+import { findOrCreateSection } from "@/lib/sections";
 import { optionalDate } from "@/lib/validation";
 import { todayISO } from "@/lib/format";
 
@@ -14,6 +15,7 @@ const patchSchema = z.object({
   address: z.string().max(400).nullable().optional(),
   classId: z.string().uuid().optional(),
   sectionId: z.string().uuid().optional(),
+  sectionName: z.string().trim().min(1).max(30).optional(),
   rollNo: z.number().int().positive().nullable().optional(),
   penNo: z.string().max(40).nullable().optional(),
   status: z.enum(["active", "transferred", "archived"]).optional(),
@@ -123,12 +125,22 @@ export async function PATCH(
     if (body.dob && body.dob > todayISO()) {
       return NextResponse.json({ error: "Date of birth cannot be in the future." }, { status: 400 });
     }
-    if (body.classId !== undefined || body.sectionId !== undefined) {
+    let resolvedSectionId = body.sectionId;
+    if (body.classId !== undefined || body.sectionId !== undefined || body.sectionName !== undefined) {
       const student = await queryOne<RowDataPacket>("SELECT class_id, section_id FROM students WHERE id = ? AND school_id = ?", [id, schoolId]);
       if (!student) return NextResponse.json({ error: "Student not found." }, { status: 404 });
-      const section = await queryOne<RowDataPacket>("SELECT id FROM sections WHERE id = ? AND class_id = ? AND school_id = ?",
-        [body.sectionId || student.section_id, body.classId || student.class_id, schoolId]);
-      if (!section) return NextResponse.json({ error: "Select a matching class and section from your school." }, { status: 400 });
+      const targetClassId = String(body.classId || student.class_id || "");
+      if (body.sectionName !== undefined && !body.sectionId) {
+        const cls = await queryOne<RowDataPacket>("SELECT id FROM classes WHERE id = ? AND school_id = ?", [targetClassId, schoolId]);
+        if (!cls) return NextResponse.json({ error: "Select a valid class from your school." }, { status: 400 });
+        resolvedSectionId = await withTransaction(async (conn) =>
+          findOrCreateSection(conn, { schoolId, classId: targetClassId, sectionName: body.sectionName! })
+        );
+      } else {
+        const section = await queryOne<RowDataPacket>("SELECT id FROM sections WHERE id = ? AND class_id = ? AND school_id = ?",
+          [body.sectionId || student.section_id, targetClassId, schoolId]);
+        if (!section) return NextResponse.json({ error: "Select a matching class and section from your school." }, { status: 400 });
+      }
     }
 
     const fields: string[] = [];
@@ -140,7 +152,7 @@ export async function PATCH(
     if (body.bloodGroup !== undefined) { fields.push("blood_group = ?"); params.push(body.bloodGroup); }
     if (body.address !== undefined) { fields.push("address = ?"); params.push(body.address); }
     if (body.classId !== undefined) { fields.push("class_id = ?"); params.push(body.classId); }
-    if (body.sectionId !== undefined) { fields.push("section_id = ?"); params.push(body.sectionId); }
+    if (resolvedSectionId !== undefined) { fields.push("section_id = ?"); params.push(resolvedSectionId); }
     if (body.rollNo !== undefined) { fields.push("roll_no = ?"); params.push(body.rollNo); }
     if (body.penNo !== undefined) { fields.push("pen_no = ?"); params.push(body.penNo); }
     if (body.status !== undefined) { fields.push("status = ?"); params.push(body.status); }

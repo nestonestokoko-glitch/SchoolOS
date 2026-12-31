@@ -51,7 +51,7 @@ export default function StudentsPage() {
     gender: "Male",
     bloodGroup: "",
     classId: "",
-    sectionId: "",
+    sectionName: "",
     rollNo: "",
     penNo: "",
     guardianName: "",
@@ -94,8 +94,7 @@ export default function StudentsPage() {
         setOpts({ classes: data.classes || [], sections: data.sections || [] });
         setForm((prev) => {
           const validClass = data.classes?.some((c: AcademicOpt["classes"][number]) => c.id === prev.classId);
-          const validSection = data.sections?.some((s: AcademicOpt["sections"][number]) => s.id === prev.sectionId && s.class_id === prev.classId);
-          return { ...prev, classId: validClass ? prev.classId : "", sectionId: validClass && validSection ? prev.sectionId : "" };
+          return { ...prev, classId: validClass ? prev.classId : "" };
         });
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -120,8 +119,9 @@ export default function StudentsPage() {
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (saving || !form.classId || !sectionsForClass.some((s) => s.id === form.sectionId)) {
-      return toast("Select a class and a section belonging to that class.", "error");
+    const sectionName = form.sectionName.trim();
+    if (saving || !form.classId || !sectionName) {
+      return toast("Select a class and enter a section.", "error");
     }
     setSaving(true);
     try {
@@ -130,6 +130,7 @@ export default function StudentsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          sectionName,
           rollNo: form.rollNo ? Number(form.rollNo) : null,
         }),
       });
@@ -137,7 +138,7 @@ export default function StudentsPage() {
       if (!res.ok) return toast(data.error || "Failed to add student", "error");
       toast("Student added successfully");
       setAddOpen(false);
-      setForm((f) => ({ ...f, admissionNo: "", fullName: "", dob: "", classId: "", sectionId: "", rollNo: "", penNo: "", guardianName: "", guardianPhone: "", address: "" }));
+      setForm((f) => ({ ...f, admissionNo: "", fullName: "", dob: "", classId: "", sectionName: "", rollNo: "", penNo: "", guardianName: "", guardianPhone: "", address: "" }));
       void load();
     } catch {
       toast("Could not save the student. Check your connection and try again.", "error");
@@ -316,7 +317,7 @@ export default function StudentsPage() {
                 value={form.classId}
                 onChange={(e) => {
                   const cid = e.target.value;
-                  setForm((previous) => ({ ...previous, classId: cid, sectionId: "" }));
+                  setForm((previous) => ({ ...previous, classId: cid }));
                 }}
               >
                 <option value="">{optionsLoading ? "Loading classes…" : "Select a class"}</option>
@@ -325,13 +326,23 @@ export default function StudentsPage() {
             </div>
             <div>
               <label htmlFor="student-section" className="text-[12.5px] font-semibold text-ink-muted80">Section *</label>
-              <select id="student-section" required disabled={optionsLoading || !form.classId || !sectionsForClass.length} aria-describedby="student-section-help" className="input-light mt-1" value={form.sectionId} onChange={(e) => setForm((previous) => ({ ...previous, sectionId: e.target.value }))}>
-                <option value="">{!form.classId ? "Select a class first" : sectionsForClass.length ? "Select a section" : "No sections available"}</option>
-                {sectionsForClass.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
+              <input
+                id="student-section"
+                type="text"
+                list="student-section-options"
+                required
+                maxLength={30}
+                aria-describedby="student-section-help"
+                className="input-light mt-1"
+                placeholder="e.g. A, B, C, D"
+                value={form.sectionName}
+                onChange={(e) => setForm((previous) => ({ ...previous, sectionName: e.target.value }))}
+              />
+              <datalist id="student-section-options">
+                {sectionsForClass.map((s) => <option key={s.id} value={s.name} />)}
+              </datalist>
               <p id="student-section-help" className="mt-1 text-[12px] text-ink-muted60">
-                {form.classId && !sectionsForClass.length ? "Add a section in Academics before saving." : "Sections are filtered by the selected class."}
-                {form.classId && !sectionsForClass.length && can("academics.manage") && <> <Link href="/academics" className="underline">Open Academics</Link></>}
+                Type any section name (for example A, B, C, D). New sections are created automatically.
               </p>
             </div>
             <div>
@@ -364,10 +375,10 @@ export default function StudentsPage() {
             </div>
           </div>
           {optionsError && <div role="alert" className="text-[14px] text-red-700">{optionsError} <button type="button" className="underline" onClick={() => setOptionsRetry((n) => n + 1)}>Retry</button></div>}
-          {!optionsLoading && !optionsError && !opts.classes.length && <p role="status" className="text-[14px]">No classes are available. Create a class and section in Academics first. {can("academics.manage") && <Link href="/academics" className="underline">Open Academics</Link>}</p>}
+          {!optionsLoading && !optionsError && !opts.classes.length && <p role="status" className="text-[14px]">No classes are available. Create a class in Academics first. {can("academics.manage") && <Link href="/academics" className="underline">Open Academics</Link>}</p>}
           <div className="flex justify-end gap-2.5 pt-2">
             <button type="button" onClick={() => setAddOpen(false)} className="button-secondary">Cancel</button>
-            <button type="submit" disabled={saving || optionsLoading || !!optionsError || !form.classId || !sectionsForClass.some((s) => s.id === form.sectionId)} className="button-primary disabled:opacity-50 disabled:cursor-not-allowed">{saving ? "Saving…" : "Save student"}</button>
+            <button type="submit" disabled={saving || optionsLoading || !!optionsError || !form.classId || !form.sectionName.trim()} className="button-primary disabled:opacity-50 disabled:cursor-not-allowed">{saving ? "Saving…" : "Save student"}</button>
           </div>
         </form>
       </Modal>

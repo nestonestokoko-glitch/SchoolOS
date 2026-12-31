@@ -21,7 +21,7 @@ export default function AcademicsPage() {
   const [data, setData] = useState<AcademicsData | null>(null);
   const [tab, setTab] = useState<"classes" | "subjects" | "years" | "calendar">("classes");
   const [clsName, setClsName] = useState("");
-  const [secForm, setSecForm] = useState({ classId: "", name: "A", roomNo: "", classTeacherStaffId: "" });
+  const [secForm, setSecForm] = useState({ classId: "", name: "", roomNo: "", classTeacherStaffId: "" });
   const [subjForm, setSubjForm] = useState({ name: "", code: "" });
   const [yearForm, setYearForm] = useState({ name: "2027-28", startDate: "2027-04-01", endDate: "2028-03-31", isCurrent: false });
   const [holForm, setHolForm] = useState({ dayDate: "", dayType: "holiday", title: "" });
@@ -139,7 +139,7 @@ export default function AcademicsPage() {
                   {data?.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
                 <div className="grid grid-cols-2 gap-2.5">
-                  <input required className="input-light" placeholder="Section (A/B/C)" value={secForm.name} onChange={(e) => setSecForm({ ...secForm, name: e.target.value })} />
+                  <input required maxLength={30} className="input-light" placeholder="e.g. A, B, C, D" value={secForm.name} onChange={(e) => setSecForm({ ...secForm, name: e.target.value })} />
                   <input className="input-light" placeholder="Room (R-105)" value={secForm.roomNo} onChange={(e) => setSecForm({ ...secForm, roomNo: e.target.value })} />
                 </div>
                 <select className="input-light" value={secForm.classTeacherStaffId} onChange={(e) => setSecForm({ ...secForm, classTeacherStaffId: e.target.value })}>

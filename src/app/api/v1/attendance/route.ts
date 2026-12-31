@@ -4,6 +4,7 @@ import { RowDataPacket } from "mysql2/promise";
 import { apiError, logAudit, requireSchoolPerm } from "@/lib/auth";
 import { query, queryOne, withTransaction } from "@/lib/db";
 import { newId, todayISO } from "@/lib/format";
+import { findSectionByName } from "@/lib/sections";
 import { isoDate, isoMonth } from "@/lib/validation";
 
 export async function GET(req: NextRequest) {
@@ -14,22 +15,48 @@ export async function GET(req: NextRequest) {
 
     const sp = req.nextUrl.searchParams;
     const mode = sp.get("mode") || "daily";
-    const sectionId = sp.get("sectionId") || "";
+    const classId = sp.get("classId") || "";
+    const sectionName = (sp.get("sectionName") || "").trim();
+    const rawSectionId = sp.get("sectionId") || "";
     const date = sp.get("date") || todayISO();
     const month = sp.get("month") || todayISO().slice(0, 7);
     if (!isoDate.safeParse(date).success || !isoMonth.safeParse(month).success) {
       return NextResponse.json({ error: "Enter a valid date or month." }, { status: 400 });
     }
 
-    const sections = await query<RowDataPacket>(
-      `SELECT s.id, s.name AS section_name, c.name AS class_name, c.id AS class_id
-       FROM sections s INNER JOIN classes c ON c.id = s.class_id
-       WHERE s.school_id = ? ORDER BY c.sort_order ASC, s.name ASC`,
-      [schoolId]
-    );
+    const [classes, sections] = await Promise.all([
+      query<RowDataPacket>(
+        `SELECT id, name FROM classes WHERE school_id = ? ORDER BY sort_order ASC, name ASC`,
+        [schoolId]
+      ),
+      query<RowDataPacket>(
+        `SELECT s.id, s.name AS section_name, c.name AS class_name, c.id AS class_id
+         FROM sections s INNER JOIN classes c ON c.id = s.class_id
+         WHERE s.school_id = ? ORDER BY c.sort_order ASC, s.name ASC`,
+        [schoolId]
+      ),
+    ]);
+
+    const explicitSectionQuery = Boolean(rawSectionId || sectionName);
+    let sectionId = rawSectionId;
+    if (!sectionId && classId && sectionName) {
+      const matched = await findSectionByName(schoolId, classId, sectionName);
+      sectionId = matched?.id || "";
+    }
 
     if (mode === "summary") {
       const likeMonth = `${month}-%`;
+      const summaryWhere: string[] = ["st.school_id = ?", "st.status = 'active'"];
+      const summaryParams: unknown[] = [likeMonth, schoolId];
+      if (sectionId) {
+        summaryWhere.push("st.section_id = ?");
+        summaryParams.push(sectionId);
+      } else if (sectionName) {
+        summaryWhere.push("1 = 0");
+      } else if (classId) {
+        summaryWhere.push("st.class_id = ?");
+        summaryParams.push(classId);
+      }
       const summary = await query<RowDataPacket>(
         `SELECT st.id AS student_id, st.admission_no, st.full_name, st.roll_no,
                 c.name AS class_name, sec.name AS section_name,
@@ -43,17 +70,17 @@ export async function GET(req: NextRequest) {
          LEFT JOIN sections sec ON sec.id = st.section_id
          LEFT JOIN attendance_records ar ON ar.student_id = st.id AND ar.school_id = st.school_id
          LEFT JOIN attendance_sessions s ON s.id = ar.session_id AND s.session_date LIKE ?
-         WHERE st.school_id = ? AND st.status = 'active' ${sectionId ? "AND st.section_id = ?" : ""}
+         WHERE ${summaryWhere.join(" AND ")}
          GROUP BY st.id, st.admission_no, st.full_name, st.roll_no, c.name, sec.name
          ORDER BY c.sort_order ASC, sec.name ASC, st.roll_no ASC, st.full_name ASC`,
-        sectionId ? [likeMonth, schoolId, sectionId] : [likeMonth, schoolId]
+        summaryParams
       );
-      return NextResponse.json({ sections, summary, month });
+      return NextResponse.json({ classes, sections, summary, month });
     }
 
-    const activeSectionId = sectionId || String(sections[0]?.id || "");
+    const activeSectionId = sectionId || (explicitSectionQuery ? "" : String(sections[0]?.id || ""));
     if (!activeSectionId) {
-      return NextResponse.json({ sections, students: [], session: null, holiday: null, date });
+      return NextResponse.json({ classes, sections, sectionId: "", students: [], session: null, holiday: null, date });
     }
 
     const holiday = await queryOne<RowDataPacket>(

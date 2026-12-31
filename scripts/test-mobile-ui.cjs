@@ -22,11 +22,12 @@ const base = process.env.QA_BASE_URL || "http://localhost:3001";
     await dialog.getByPlaceholder("Student full name").fill("Mobile test");
     await dialog.locator('input[type="date"]').fill("2014-05-12");
     await dialog.locator("#student-class").selectOption({ label: "Class 6" });
-    await dialog.locator("#student-section").selectOption({ label: "A" });
+    await dialog.locator("#student-section").fill("A");
+    assert.equal(await dialog.locator("#student-section").inputValue(), "A");
     assert.equal(await dialog.locator('input[type="date"]').inputValue(), "2014-05-12");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "Page overflows horizontally");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     assert.deepEqual(errors, []);
-    console.log("PASS Mobile student form, date and class/section selection");
+    console.log("PASS Mobile student form, date and class/section input");
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Printer, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useApp } from "@/components/AppContext";
@@ -10,7 +10,8 @@ import { dayName } from "@/lib/format";
 interface TTData {
   sectionId: string;
   periods: { id: string; period_no: number; label: string; start_time: string; end_time: string }[];
-  sections: { id: string; class_name: string; section_name: string }[];
+  classes: { id: string; name: string }[];
+  sections: { id: string; class_id: string; class_name: string; section_name: string }[];
   subjects: { id: string; name: string }[];
   staff: { id: string; full_name: string }[];
   entries: { id: string; day_of_week: number; period_id: string; subject_name: string; teacher_name: string | null; room_no: string | null }[];
@@ -19,19 +20,45 @@ interface TTData {
 export default function TimetablePage() {
   const { can, toast } = useApp();
   const [data, setData] = useState<TTData | null>(null);
-  const [sectionId, setSectionId] = useState("");
+  const [classId, setClassId] = useState("");
+  const [sectionName, setSectionName] = useState("");
+  const initialized = useRef(false);
   const [slot, setSlot] = useState<{ dayOfWeek: number; periodId: string } | null>(null);
   const [form, setForm] = useState({ subjectId: "", staffId: "", roomNo: "" });
 
-  const load = useCallback(async (sec?: string) => {
-    const qs = sec || sectionId ? `?sectionId=${sec || sectionId}` : "";
-    const res = await fetch(`/api/v1/timetable${qs}`, { cache: "no-store" });
+  const sectionsForClass = (data?.sections || []).filter((s) => s.class_id === classId);
+  const matchedSection = sectionsForClass.find(
+    (s) => s.section_name.toLowerCase() === sectionName.trim().toLowerCase()
+  );
+  const sectionId = matchedSection?.id || "";
+
+  const load = useCallback(async (target?: { sectionId?: string; classId?: string; sectionName?: string }) => {
+    const tSecId = target?.sectionId !== undefined ? target.sectionId : sectionId;
+    const tClassId = target?.classId !== undefined ? target.classId : classId;
+    const tSecName = (target?.sectionName !== undefined ? target.sectionName : sectionName).trim();
+    const qs = new URLSearchParams();
+    if (tSecId) qs.set("sectionId", tSecId);
+    else if (initialized.current && (tClassId || tSecName)) {
+      if (tClassId) qs.set("classId", tClassId);
+      if (tSecName) qs.set("sectionName", tSecName);
+    }
+    const queryStr = qs.toString();
+    const res = await fetch(`/api/v1/timetable${queryStr ? `?${queryStr}` : ""}`, { cache: "no-store" });
     if (!res.ok) return;
     const d: TTData = await res.json();
     setData(d);
-    if (!sectionId && d.sectionId) setSectionId(d.sectionId);
+    if (!initialized.current) {
+      initialized.current = true;
+      const firstSec = d.sections.find((s) => s.id === d.sectionId) || d.sections[0];
+      if (firstSec) {
+        setClassId(firstSec.class_id);
+        setSectionName(firstSec.section_name);
+      } else if (d.classes[0]) {
+        setClassId(d.classes[0].id);
+      }
+    }
     setForm((p) => ({ ...p, subjectId: p.subjectId || d.subjects[0]?.id || "" }));
-  }, [sectionId]);
+  }, [sectionId, classId, sectionName]);
 
   useEffect(() => {
     void load();
@@ -39,12 +66,15 @@ export default function TimetablePage() {
 
   async function saveSlot(e: React.FormEvent) {
     e.preventDefault();
-    if (!slot || !sectionId) return;
+    const trimmed = sectionName.trim();
+    if (!slot || !classId || !trimmed) {
+      return toast("Select a class and enter a section first.", "error");
+    }
     const res = await fetch("/api/v1/timetable", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        sectionId,
+        ...(sectionId ? { sectionId } : { classId, sectionName: trimmed }),
         dayOfWeek: slot.dayOfWeek,
         periodId: slot.periodId,
         subjectId: form.subjectId,
@@ -56,7 +86,7 @@ export default function TimetablePage() {
     if (!res.ok) return toast(j.error || "Conflict detected", "error");
     toast("Timetable slot saved");
     setSlot(null);
-    void load(sectionId);
+    void load({ sectionId: j.sectionId || sectionId, classId, sectionName: trimmed });
   }
 
   async function removeSlot(id: string) {
@@ -66,7 +96,7 @@ export default function TimetablePage() {
       return toast(data.error || "Could not remove slot", "error");
     }
     toast("Removed slot");
-    void load(sectionId);
+    void load({ sectionId, classId, sectionName });
   }
 
   const manage = can("timetable.manage");
@@ -79,9 +109,22 @@ export default function TimetablePage() {
         subtitle="Automatically prevents assigning the same teacher to two different classes during the same period."
         actions={
           <>
-            <select className="input-light w-auto" value={sectionId} onChange={(e) => { setSectionId(e.target.value); void load(e.target.value); }}>
-              {data?.sections.map((s) => <option key={s.id} value={s.id}>{s.class_name} – {s.section_name}</option>)}
+            <select aria-label="Class" className="input-light w-auto" value={classId} onChange={(e) => setClassId(e.target.value)}>
+              <option value="">Select class</option>
+              {data?.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
+            <input
+              aria-label="Section"
+              list="timetable-section-options"
+              maxLength={30}
+              className="input-light w-36"
+              placeholder="e.g. A, B, C, D"
+              value={sectionName}
+              onChange={(e) => setSectionName(e.target.value)}
+            />
+            <datalist id="timetable-section-options">
+              {sectionsForClass.map((s) => <option key={s.id} value={s.section_name} />)}
+            </datalist>
             <button onClick={() => window.print()} className="button-secondary inline-flex items-center gap-2 text-[14px]">
               <Printer className="w-4 h-4" /> Print
             </button>

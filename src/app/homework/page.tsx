@@ -9,7 +9,8 @@ import { formatDate, todayISO } from "@/lib/format";
 
 interface HWData {
   items: { id: string; title: string; instructions: string; due_date: string; class_name: string; section_name: string; subject_name: string; teacher_name: string | null }[];
-  sections: { id: string; class_name: string; section_name: string }[];
+  classes: { id: string; name: string }[];
+  sections: { id: string; class_id: string; class_name: string; section_name: string }[];
   subjects: { id: string; name: string }[];
 }
 
@@ -17,14 +18,14 @@ export default function HomeworkPage() {
   const { can, toast } = useApp();
   const [data, setData] = useState<HWData | null>(null);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ sectionId: "", subjectId: "", title: "", instructions: "", dueDate: todayISO() });
+  const [form, setForm] = useState({ classId: "", sectionName: "", subjectId: "", title: "", instructions: "", dueDate: todayISO() });
 
   const load = useCallback(async () => {
     const res = await fetch("/api/v1/homework", { cache: "no-store" });
     if (res.ok) {
       const d: HWData = await res.json();
       setData(d);
-      setForm((p) => ({ ...p, sectionId: p.sectionId || d.sections[0]?.id || "", subjectId: p.subjectId || d.subjects[0]?.id || "" }));
+      setForm((p) => ({ ...p, classId: p.classId || d.classes?.[0]?.id || "", subjectId: p.subjectId || d.subjects[0]?.id || "" }));
     }
   }, []);
 
@@ -32,18 +33,24 @@ export default function HomeworkPage() {
     void load();
   }, [load]);
 
+  const sectionsForClass = (data?.sections || []).filter((s) => s.class_id === form.classId);
+
   async function onCreate(e: React.FormEvent) {
     e.preventDefault();
+    const sectionName = form.sectionName.trim();
+    if (!form.classId || !sectionName) {
+      return toast("Select a class and enter a section.", "error");
+    }
     const res = await fetch("/api/v1/homework", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify({ ...form, sectionName }),
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return toast(j.error || "Could not post homework", "error");
     toast("Homework assigned!");
     setOpen(false);
-    setForm((p) => ({ ...p, title: "", instructions: "" }));
+    setForm((p) => ({ ...p, sectionName: "", title: "", instructions: "" }));
     void load();
   }
 
@@ -85,13 +92,29 @@ export default function HomeworkPage() {
       <Modal open={open} title="Assign Homework" onClose={() => setOpen(false)}>
         <form onSubmit={onCreate} className="space-y-3.5">
           <div className="grid grid-cols-2 gap-3">
-            <select aria-label="Class section" required className="input-light" value={form.sectionId} onChange={(e) => setForm({ ...form, sectionId: e.target.value })}>
-              {data?.sections.map((s) => <option key={s.id} value={s.id}>{s.class_name} {s.section_name}</option>)}
+            <select aria-label="Class" required className="input-light" value={form.classId} onChange={(e) => setForm({ ...form, classId: e.target.value })}>
+              <option value="">Select class</option>
+              {data?.classes?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <select aria-label="Subject" required className="input-light" value={form.subjectId} onChange={(e) => setForm({ ...form, subjectId: e.target.value })}>
-              {data?.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            <div>
+              <input
+                aria-label="Section"
+                list="homework-section-options"
+                required
+                maxLength={30}
+                className="input-light"
+                placeholder="Section (e.g. A, B, C, D)"
+                value={form.sectionName}
+                onChange={(e) => setForm({ ...form, sectionName: e.target.value })}
+              />
+              <datalist id="homework-section-options">
+                {sectionsForClass.map((s) => <option key={s.id} value={s.section_name} />)}
+              </datalist>
+            </div>
           </div>
+          <select aria-label="Subject" required className="input-light" value={form.subjectId} onChange={(e) => setForm({ ...form, subjectId: e.target.value })}>
+            {data?.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
           <input required className="input-light" placeholder="Homework title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           <textarea required rows={4} className="input-light" placeholder="Instructions for students and parents…" value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} />
           <div>

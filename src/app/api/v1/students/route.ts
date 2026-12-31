@@ -4,25 +4,32 @@ import { RowDataPacket } from "mysql2/promise";
 import { apiError, logAudit, requireSchoolPerm } from "@/lib/auth";
 import { query, queryOne, withTransaction } from "@/lib/db";
 import { newId, todayISO } from "@/lib/format";
+import { findOrCreateSection, verifyClassInSchool } from "@/lib/sections";
 import { isoDate, optionalDate } from "@/lib/validation";
 
-const createStudentSchema = z.object({
-  admissionNo: z.string().min(1, "Admission number is required.").max(40),
-  fullName: z.string().min(2, "Student name is required.").max(140),
-  dob: optionalDate,
-  gender: z.string().max(24).optional().nullable(),
-  bloodGroup: z.string().max(10).optional().nullable(),
-  address: z.string().max(400).optional().nullable(),
-  admissionDate: isoDate.optional(),
-  classId: z.string().uuid("Select a class."),
-  sectionId: z.string().uuid("Select a section."),
-  rollNo: z.number().int().positive().optional().nullable(),
-  penNo: z.string().max(40).optional().nullable(),
-  guardianName: z.string().min(2, "Guardian name is required.").max(140),
-  guardianPhone: z.string().min(6, "Guardian phone is required.").max(32),
-  guardianEmail: z.string().email().optional().or(z.literal("")).nullable(),
-  guardianRelation: z.string().max(40).optional(),
-});
+const createStudentSchema = z
+  .object({
+    admissionNo: z.string().min(1, "Admission number is required.").max(40),
+    fullName: z.string().min(2, "Student name is required.").max(140),
+    dob: optionalDate,
+    gender: z.string().max(24).optional().nullable(),
+    bloodGroup: z.string().max(10).optional().nullable(),
+    address: z.string().max(400).optional().nullable(),
+    admissionDate: isoDate.optional(),
+    classId: z.string().uuid("Select a class."),
+    sectionId: z.string().uuid("Select a section.").optional(),
+    sectionName: z.string().trim().min(1, "Enter a section.").max(30, "Section name must be 30 characters or less.").optional(),
+    rollNo: z.number().int().positive().optional().nullable(),
+    penNo: z.string().max(40).optional().nullable(),
+    guardianName: z.string().min(2, "Guardian name is required.").max(140),
+    guardianPhone: z.string().min(6, "Guardian phone is required.").max(32),
+    guardianEmail: z.string().email().optional().or(z.literal("")).nullable(),
+    guardianRelation: z.string().max(40).optional(),
+  })
+  .refine((data) => Boolean(data.sectionId || data.sectionName), {
+    message: "Enter a section.",
+    path: ["sectionName"],
+  });
 
 export async function GET(req: NextRequest) {
   try {
@@ -88,13 +95,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Date of birth cannot be in the future." }, { status: 400 });
     }
 
-    // Confirm class & section belong to this school
-    const secRow = await queryOne<RowDataPacket>(
-      `SELECT s.id FROM sections s WHERE s.id = ? AND s.class_id = ? AND s.school_id = ? LIMIT 1`,
-      [body.sectionId, body.classId, schoolId]
-    );
-    if (!secRow) {
-      return NextResponse.json({ error: "Selected class/section was not found in your school." }, { status: 400 });
+    // Confirm class belongs to this school; if sectionId is provided, verify it belongs to this class
+    if (body.sectionId) {
+      const secRow = await queryOne<RowDataPacket>(
+        `SELECT s.id FROM sections s WHERE s.id = ? AND s.class_id = ? AND s.school_id = ? LIMIT 1`,
+        [body.sectionId, body.classId, schoolId]
+      );
+      if (!secRow) {
+        return NextResponse.json({ error: "Selected class/section was not found in your school." }, { status: 400 });
+      }
+    } else if (!(await verifyClassInSchool(schoolId, body.classId))) {
+      return NextResponse.json({ error: "Selected class was not found in your school." }, { status: 400 });
     }
 
     const ayRow = await queryOne<RowDataPacket & { id: string }>(
@@ -104,6 +115,13 @@ export async function POST(req: NextRequest) {
 
     const studentId = await withTransaction(async (conn) => {
       const sid = newId();
+      const resolvedSectionId = body.sectionId
+        ? body.sectionId
+        : await findOrCreateSection(conn, {
+            schoolId,
+            classId: body.classId,
+            sectionName: body.sectionName!,
+          });
       await conn.execute(
         `INSERT INTO students (id, school_id, admission_no, full_name, dob, gender, blood_group, address, admission_date, class_id, section_id, roll_no, academic_year_id, pen_no, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
@@ -118,7 +136,7 @@ export async function POST(req: NextRequest) {
           body.address || null,
           body.admissionDate || todayISO(),
           body.classId,
-          body.sectionId,
+          resolvedSectionId,
           body.rollNo ?? null,
           ayRow?.id || null,
           body.penNo || null,
@@ -157,7 +175,7 @@ export async function POST(req: NextRequest) {
         await conn.execute(
           `INSERT INTO enrolments (id, school_id, student_id, academic_year_id, class_id, section_id, roll_no, status)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`,
-          [newId(), schoolId, sid, ayRow.id, body.classId, body.sectionId, body.rollNo ?? null]
+          [newId(), schoolId, sid, ayRow.id, body.classId, resolvedSectionId, body.rollNo ?? null]
         );
       }
       return sid;

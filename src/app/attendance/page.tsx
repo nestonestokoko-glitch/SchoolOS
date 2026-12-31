@@ -34,8 +34,11 @@ interface SummaryRow {
 export default function AttendancePage() {
   const { can, toast } = useApp();
   const [tab, setTab] = useState<"daily" | "summary">("daily");
-  const [sections, setSections] = useState<{ id: string; class_name: string; section_name: string }[]>([]);
-  const [sectionId, setSectionId] = useState("");
+  const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
+  const [sections, setSections] = useState<{ id: string; class_id: string; class_name: string; section_name: string }[]>([]);
+  const [classId, setClassId] = useState("");
+  const [sectionName, setSectionName] = useState("");
+  const initialized = useRef(false);
   const [date, setDate] = useState(todayISO());
   const [month, setMonth] = useState(todayISO().slice(0, 7));
   const [students, setStudents] = useState<RosterRow[]>([]);
@@ -50,11 +53,34 @@ export default function AttendancePage() {
   const [dailyLoading, setDailyLoading] = useState(false);
   const dailyRequest = useRef(0);
 
+  const sectionsForClass = sections.filter((s) => s.class_id === classId);
+  const matchedSection = sectionsForClass.find(
+    (s) => s.section_name.toLowerCase() === sectionName.trim().toLowerCase()
+  );
+  const sectionId = matchedSection?.id || "";
+
   const loadDaily = useCallback(async (sec?: string, dt?: string) => {
     const request = ++dailyRequest.current;
-    if (!(dt || date)) { setDailyLoading(false); return; }
+    const activeDate = dt || date;
+    if (!activeDate) { setDailyLoading(false); return; }
+    const targetSectionId = sec !== undefined ? sec : sectionId;
+    const trimmedName = sectionName.trim();
+    if (initialized.current && !targetSectionId) {
+      setStudents([]);
+      setSession(null);
+      setHoliday(null);
+      setLogs([]);
+      setMarks({});
+      setDailyLoading(false);
+      return;
+    }
     setDailyLoading(true);
-    const qs = new URLSearchParams({ mode: "daily", date: dt || date, ...(sec || sectionId ? { sectionId: sec || sectionId } : {}) });
+    const qs = new URLSearchParams({
+      mode: "daily",
+      date: activeDate,
+      ...(targetSectionId ? { sectionId: targetSectionId } : {}),
+      ...(!targetSectionId && classId && trimmedName ? { classId, sectionName: trimmedName } : {}),
+    });
     let res: Response;
     try { res = await fetch(`/api/v1/attendance?${qs}`, { cache: "no-store" }); }
     catch { if (request === dailyRequest.current) setDailyLoading(false); return; }
@@ -63,8 +89,18 @@ export default function AttendancePage() {
     if (!res.ok) return;
     const d = await res.json();
     if (request !== dailyRequest.current) return;
+    setClasses(d.classes || []);
     setSections(d.sections || []);
-    if (!sectionId && d.sectionId) setSectionId(d.sectionId);
+    if (!initialized.current) {
+      initialized.current = true;
+      const firstSec = (d.sections || []).find((s: { id: string }) => s.id === d.sectionId) || d.sections?.[0];
+      if (firstSec) {
+        setClassId(firstSec.class_id);
+        setSectionName(firstSec.section_name);
+      } else if (d.classes?.[0]) {
+        setClassId(d.classes[0].id);
+      }
+    }
     setSession(d.session);
     setHoliday(d.holiday);
     setStudents(d.students || []);
@@ -72,16 +108,25 @@ export default function AttendancePage() {
     const next: Record<string, Status> = {};
     for (const st of d.students || []) next[st.id] = (st.attendance_status as Status) || "present";
     setMarks(next);
-  }, [date, sectionId]);
+  }, [date, sectionId, classId, sectionName]);
 
   const loadSummary = useCallback(async () => {
-    const qs = new URLSearchParams({ mode: "summary", month, ...(sectionId ? { sectionId } : {}) });
+    const trimmedName = sectionName.trim();
+    const qs = new URLSearchParams({
+      mode: "summary",
+      month,
+      ...(sectionId ? { sectionId } : {}),
+      ...(!sectionId && classId ? { classId } : {}),
+      ...(!sectionId && trimmedName ? { sectionName: trimmedName } : {}),
+    });
     const res = await fetch(`/api/v1/attendance?${qs}`, { cache: "no-store" });
     if (res.ok) {
       const d = await res.json();
+      setClasses(d.classes || []);
+      setSections(d.sections || []);
       setSummary(d.summary || []);
     }
-  }, [month, sectionId]);
+  }, [month, sectionId, classId, sectionName]);
 
   useEffect(() => {
     if (tab === "daily") void loadDaily();
@@ -139,11 +184,26 @@ export default function AttendancePage() {
           </button>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <select aria-label="Class and section" className="input-light w-auto" value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
-            {sections.map((s) => (
-              <option key={s.id} value={s.id}>{s.class_name} – Section {s.section_name}</option>
+          <select aria-label="Class" className="input-light w-auto" value={classId} onChange={(e) => setClassId(e.target.value)}>
+            <option value="">Select class</option>
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
+          <input
+            aria-label="Section"
+            list="attendance-section-options"
+            maxLength={30}
+            className="input-light w-36"
+            placeholder="e.g. A, B, C, D"
+            value={sectionName}
+            onChange={(e) => setSectionName(e.target.value)}
+          />
+          <datalist id="attendance-section-options">
+            {sectionsForClass.map((s) => (
+              <option key={s.id} value={s.section_name} />
+            ))}
+          </datalist>
           {tab === "daily" ? (
             <input aria-label="Attendance date" required type="date" className="input-light w-auto" value={date} onChange={(e) => setDate(e.target.value)} />
           ) : (
