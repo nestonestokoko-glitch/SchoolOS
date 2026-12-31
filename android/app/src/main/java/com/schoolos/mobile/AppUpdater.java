@@ -44,11 +44,20 @@ final class AppUpdater {
     }
 
     void checkForUpdates() {
+        checkForUpdates(null);
+    }
+
+    void checkForUpdates(Runnable onNoUpdate) {
         long now = System.currentTimeMillis();
-        if (activity.isFinishing() || pendingUrl != null || downloadStarted || now - lastCheckAt < 5 * 60 * 1000L) return;
+        if (activity.isFinishing() || pendingUrl != null || downloadStarted) return;
+        if (now - lastCheckAt < 5 * 60 * 1000L) {
+            if (onNoUpdate != null) onNoUpdate.run();
+            return;
+        }
         lastCheckAt = now;
         new Thread(() -> {
             HttpURLConnection connection = null;
+            boolean newerApkFound = false;
             try {
                 connection = (HttpURLConnection) new URL(RELEASES_URL).openConnection();
                 connection.setInstanceFollowRedirects(false);
@@ -66,6 +75,7 @@ final class AppUpdater {
                 String version = matcher.group(1);
                 PackageInfo installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
                 if (compareVersions(version, installed.versionName) <= 0) return;
+                newerApkFound = true;
                 String apkUrl = APK_BASE + version + "/SchoolOS-Android.apk";
                 activity.runOnUiThread(() -> showUpdate(version, apkUrl));
             } catch (Exception error) {
@@ -73,6 +83,7 @@ final class AppUpdater {
                 android.util.Log.i("SchoolOS", "Update check unavailable", error);
             } finally {
                 if (connection != null) connection.disconnect();
+                if (!newerApkFound && onNoUpdate != null) activity.runOnUiThread(onNoUpdate);
             }
         }, "SchoolOS update check").start();
     }

@@ -61,7 +61,7 @@ export function AndroidInstallPrompt() {
           Download the Android APK <ArrowDownToLine size={18} />
         </a>
         <button className="android-install-later" type="button" onClick={dismiss}>Maybe later</button>
-        <p className="android-install-note">For Android phones and tablets · Version 1.14.0</p>
+        <p className="android-install-note">For Android phones and tablets · Version 1.14.1</p>
       </section>
     </div>
   );

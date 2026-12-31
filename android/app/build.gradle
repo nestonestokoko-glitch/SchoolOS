@@ -4,22 +4,28 @@ android {
     namespace 'com.schoolos.mobile'
     compileSdk 36
 
+    def overrideVersionCode = project.findProperty('schoolosVersionCode')
+    def overrideVersionName = project.findProperty('schoolosVersionName')
+
     defaultConfig {
         applicationId 'com.schoolos.mobile'
         minSdk 26
         targetSdk 36
-        versionCode 16
-        versionName '1.14.0'
+        versionCode overrideVersionCode ? overrideVersionCode.toInteger() : 17
+        versionName overrideVersionName ? overrideVersionName.toString() : '1.14.1'
     }
 
     def keyPath = System.getenv('SCHOOLOS_KEYSTORE_PATH')
+    def keyAliasName = System.getenv('SCHOOLOS_KEY_ALIAS') ?: 'schoolos-release'
+    def storePwd = System.getenv('SCHOOLOS_KEYSTORE_PASSWORD')
+    def keyPwd = System.getenv('SCHOOLOS_KEY_PASSWORD') ?: storePwd
     if (keyPath) {
         signingConfigs {
             release {
                 storeFile file(keyPath)
-                storePassword System.getenv('SCHOOLOS_KEYSTORE_PASSWORD')
-                keyAlias 'schoolos-release'
-                keyPassword System.getenv('SCHOOLOS_KEY_PASSWORD')
+                storePassword storePwd
+                keyAlias keyAliasName
+                keyPassword keyPwd
             }
         }
     }

@@ -32,9 +32,11 @@ public class MainActivity extends Activity {
     private LinearLayout root;
     private WebView web;
     private AppUpdater appUpdater;
+    private RuntimeUpdater runtimeUpdater;
     private android.webkit.ValueCallback<Uri[]> fileCallback;
     private String pendingDownload, pendingCookie;
     private boolean destroyed;
+    private int startupGeneration;
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
@@ -52,20 +54,53 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
         appUpdater = new AppUpdater(this);
-        showLoading(null);
+        runtimeUpdater = new RuntimeUpdater(this);
+        startWorkspace("Opening SchoolOS");
+    }
+
+    void restartWorkspaceForUpdate() {
+        if (destroyed) return;
+        CookieManager.getInstance().flush();
+        if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
+        if (web != null) { root.removeView(web); web.destroy(); web = null; }
+        startWorkspace("Applying update…");
+    }
+
+    private void startWorkspace(String label) {
+        final int generation = ++startupGeneration;
+        showLoading(label, false);
         new Thread(() -> {
             try {
+                LocalServer.stopAndReset();
                 LocalServer.prepare(getApplicationContext());
                 String url = LocalServer.awaitUrl();
-                runOnUiThread(() -> { if (!destroyed) openWorkspace(url); });
+                runOnUiThread(() -> { if (!destroyed && generation == startupGeneration) openWorkspace(url); });
             } catch (Throwable error) {
+                long failedOta = LocalServer.activeOtaInUse();
+                if (failedOta > 0L) {
+                    android.util.Log.w("SchoolOS", "OTA runtime v" + failedOta + " failed to start; falling back to bundled runtime.", error);
+                    LocalServer.markOtaFailed(getApplicationContext(), failedOta);
+                    LocalServer.stopAndReset();
+                    try {
+                        LocalServer.prepare(getApplicationContext());
+                        String url = LocalServer.awaitUrl();
+                        runOnUiThread(() -> { if (!destroyed && generation == startupGeneration) openWorkspace(url); });
+                        return;
+                    } catch (Throwable fallbackError) {
+                        error = fallbackError;
+                    }
+                }
                 android.util.Log.e("SchoolOS", "Local startup failed", error);
-                runOnUiThread(() -> { if (!destroyed) showLoading("SchoolOS could not start its local workspace. Close the app and try again."); });
+                runOnUiThread(() -> {
+                    if (!destroyed && generation == startupGeneration) {
+                        showLoading("SchoolOS could not start its local workspace. Close the app and try again.", true);
+                    }
+                });
             }
         }, "SchoolOS startup").start();
     }
 
-    private void showLoading(String error) {
+    private void showLoading(String message, boolean isError) {
         root.removeAllViews();
         root.setGravity(Gravity.CENTER);
         root.setPadding(dp(24), dp(24), dp(24), dp(24));
@@ -74,19 +109,26 @@ public class MainActivity extends Activity {
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         root.addView(logo, dp(144), dp(144));
         TextView text = new TextView(this);
-        text.setText(error == null ? "Opening SchoolOS" : error);
+        text.setText(message);
         text.setTextColor(0xff271c42);
         text.setTextSize(18);
         text.setGravity(Gravity.CENTER);
         text.setPadding(0, dp(16), 0, dp(16));
         root.addView(text);
-        if (error == null) root.addView(new ProgressBar(this), dp(32), dp(32));
+        if (!isError) root.addView(new ProgressBar(this), dp(32), dp(32));
         else {
             Button close = new Button(this);
             close.setText("Close app");
             close.setOnClickListener(v -> finish());
             root.addView(close);
         }
+    }
+
+    private void checkForAllUpdates() {
+        if (appUpdater == null) return;
+        appUpdater.checkForUpdates(() -> {
+            if (!destroyed && runtimeUpdater != null) runtimeUpdater.checkForUpdates();
+        });
     }
 
     private boolean local(Uri uri) {
@@ -142,7 +184,7 @@ public class MainActivity extends Activity {
         });
         root.addView(web, new LinearLayout.LayoutParams(-1, -1));
         web.loadUrl(url);
-        appUpdater.checkForUpdates();
+        checkForAllUpdates();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -176,7 +218,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (web != null && appUpdater != null) appUpdater.checkForUpdates();
+        if (web != null) checkForAllUpdates();
     }
 
     @Override public void onBackPressed() {

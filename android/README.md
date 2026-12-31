@@ -21,3 +21,32 @@ The first build creates a release key under `%LOCALAPPDATA%\SchoolOS\android-sig
 The APK is locally signed and can be installed directly. For in-app updates outside Google Play, Android requires the user to allow installs from SchoolOS once and confirm each update in the Android installer. Android does not permit a sideloaded app to silently install its own updates. Sideloaded apps may still receive a Play Protect scan or warning. Play Protect verification and automatic Play Store updates require publishing through Google Play; an APK signature alone cannot grant that status. The signed AAB is ready for the Play Console submission process, subject to Google review and developer account requirements.
 
 The local database is stored in Android app-private storage and is not automatically backed up or synced. Back up important school data before removing the app or clearing its storage. Browser development and hosted deployments continue to use MySQL; Android's local SQLite data is separate from those databases.
+
+## In-app OTA updates (1.14.1+)
+
+Starting with Android `1.14.1` (`versionCode 17`), the app supports lightweight, cryptographically signed **runtime OTA updates** via `RuntimeUpdater.java`:
+
+- Web/UI/API updates are packaged into `schoolos-runtime.zip` (~33 MB instead of the ~130 MB full APK) with a monotonic `runtime-version.txt`, and signed using the **same** Android release keystore via `scripts/SignRuntime.java` to produce `runtime-manifest.json`.
+- Both files are published to the rolling GitHub prerelease tag `runtime-latest` (so GitHub's `/releases/latest` stays dedicated to full APK releases for `AppUpdater.java`).
+- On launch/resume, if no newer full APK is available, the app verifies the manifest signature against its own installed APK signing certificate, downloads the zip, re-verifies size + SHA-256 + signature, unpacks it cleanly into `files/ota-runtime-<version>`, and restarts the local server in-place without touching `data/schoolos.sqlite` or opening Android's installer.
+- If an OTA runtime ever fails to boot, `MainActivity` marks it failed, deletes it, and automatically falls back to the APK's bundled runtime.
+
+> **One-time upgrade note:** Devices currently on `1.14.0` do not yet contain `RuntimeUpdater.java`. They must install `1.14.1` once as a signed APK update (using the original Windows signing key) to enable OTA updates for all future releases.
+
+## Automated releases with GitHub Actions
+
+`.github/workflows/android-release.yml` builds and signs both full APK releases (preserving native Node libraries from the previous release and asserting the signing certificate SHA-256 matches) and runtime OTA updates.
+
+Upload your existing Windows release key once from PowerShell on the machine holding `%LOCALAPPDATA%\SchoolOS\android-signing\`:
+
+```powershell
+$signing = Join-Path $env:LOCALAPPDATA 'SchoolOS\android-signing'
+[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $signing 'schoolos-release.jks'))) | gh secret set SCHOOLOS_KEYSTORE_BASE64
+Get-Content (Join-Path $signing 'password.txt') -Raw | ForEach-Object { $_.Trim() } | gh secret set SCHOOLOS_KEYSTORE_PASSWORD
+```
+
+Once those two secrets are set (plus optional `SCHOOLOS_KEY_PASSWORD` / `SCHOOLOS_KEY_ALIAS` if different from the store password / `schoolos-release`):
+
+1. Run **Actions → Android Release & OTA → Run workflow** with `mode = apk` (`version_name = 1.14.1`, `version_code = 17`) once so `1.14.0` devices upgrade in-place via `AppUpdater`.
+2. After that, every push to `main` touching web/runtime files (or `mode = ota`) automatically publishes a signed OTA update to `runtime-latest`.
+

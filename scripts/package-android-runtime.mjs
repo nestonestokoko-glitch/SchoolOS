@@ -13,6 +13,13 @@ fs.cpSync(path.join(root, "public"), path.join(staging, "public"), { recursive: 
 fs.mkdirSync(path.join(staging, "database"), { recursive: true });
 fs.copyFileSync("database/offline-schema.sql", path.join(staging, "database", "offline-schema.sql"));
 fs.copyFileSync("scripts/android-runtime.cjs", path.join(staging, "launcher.cjs"));
+const defaultRuntimeVersion = () => {
+  const iso = new Date().toISOString();
+  return iso.slice(0, 4) + iso.slice(5, 7) + iso.slice(8, 10) + iso.slice(11, 13) + iso.slice(14, 16) + iso.slice(17, 19);
+};
+const runtimeVersion = (process.env.SCHOOLOS_RUNTIME_VERSION || defaultRuntimeVersion()).trim();
+if (!/^\d{1,18}$/.test(runtimeVersion)) throw new Error("SCHOOLOS_RUNTIME_VERSION must be a positive integer.");
+fs.writeFileSync(path.join(staging, "runtime-version.txt"), runtimeVersion + "\n");
 // sql.js loads its WebAssembly file at runtime. Include the complete package explicitly.
 fs.cpSync(path.join(root, "node_modules", "sql.js"), path.join(staging, "node_modules", "sql.js"), { recursive: true });
 for (const relative of [
@@ -37,8 +44,9 @@ for (const relative of [
 const assets = path.join(root, "android", "app", "src", "main", "assets");
 fs.mkdirSync(assets, { recursive: true });
 const zip = path.join(assets, "schoolos-runtime.zip");
+fs.rmSync(zip, { force: true });
 const result = spawnSync(process.platform === "win32" ? "tar.exe" : "zip", process.platform === "win32"
   ? ["-a", "-cf", zip, "-C", staging, "."] : ["-qr", zip, "."],
   { cwd: process.platform === "win32" ? root : staging, stdio: "inherit" });
 if (result.status !== 0) throw new Error("Runtime archive creation failed.");
-console.log(`Created Android runtime archive (${Math.round(fs.statSync(zip).size / 1024 / 1024)} MB).`);
+console.log(`Created Android runtime archive v${runtimeVersion} (${Math.round(fs.statSync(zip).size / 1024 / 1024)} MB).`);
