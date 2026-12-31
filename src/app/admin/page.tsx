@@ -111,22 +111,34 @@ export default function AdminPage() {
                   <td className="py-3 px-4 tabular-nums text-[13px]">{formatDate(sc.renewal_date)}</td>
                   <td className="py-3 px-4"><StatusPill status={sc.status} /></td>
                   <td className="py-3 px-4 text-right">
-                    <select
-                      value={sc.status}
-                      onChange={(e) => void setStatus(sc.id, e.target.value)}
-                      className="input-light w-auto text-[12.5px] py-1.5"
-                    >
-                      <option value="trial">Trial</option>
-                      <option value="active">Active</option>
-                      <option value="past_due">Past Due</option>
-                      <option value="suspended">Suspended</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
+                    <input
+                      aria-label={`Status for ${sc.name}`}
+                      list="admin-status-options"
+                      defaultValue={sc.status}
+                      key={`${sc.id}-${sc.status}`}
+                      placeholder="active / trial"
+                      onBlur={(e) => {
+                        const val = e.target.value.trim().toLowerCase();
+                        if (val !== sc.status && ["trial", "active", "past_due", "suspended", "cancelled"].includes(val)) {
+                          void setStatus(sc.id, val);
+                        } else {
+                          e.target.value = sc.status;
+                        }
+                      }}
+                      className="input-light w-32 text-[12.5px] py-1.5"
+                    />
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          <datalist id="admin-status-options">
+            <option value="trial" />
+            <option value="active" />
+            <option value="past_due" />
+            <option value="suspended" />
+            <option value="cancelled" />
+          </datalist>
         </div>
       </div>
 
@@ -135,12 +147,22 @@ export default function AdminPage() {
           <input required className="input-light" placeholder="School name *" value={form.schoolName} onChange={(e) => setForm({ ...form, schoolName: e.target.value })} />
           <div className="grid grid-cols-2 gap-3">
             <input className="input-light" placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-            <select className="input-light" value={form.planCode} onChange={(e) => setForm({ ...form, planCode: e.target.value })}>
-              <option value="starter">Starter</option>
-              <option value="growth">Growth</option>
-              <option value="pro">Pro</option>
-              <option value="enterprise">Enterprise</option>
-            </select>
+            <div>
+              <input
+                aria-label="Plan"
+                list="admin-plan-options"
+                className="input-light"
+                placeholder="Plan (starter, growth, pro)"
+                value={form.planCode}
+                onChange={(e) => setForm({ ...form, planCode: e.target.value })}
+              />
+              <datalist id="admin-plan-options">
+                <option value="starter" />
+                <option value="growth" />
+                <option value="pro" />
+                <option value="enterprise" />
+              </datalist>
+            </div>
           </div>
           <input required className="input-light" placeholder="Owner full name *" value={form.ownerName} onChange={(e) => setForm({ ...form, ownerName: e.target.value })} />
           <div className="grid grid-cols-2 gap-3">

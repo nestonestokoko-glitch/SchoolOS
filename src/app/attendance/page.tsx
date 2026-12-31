@@ -36,7 +36,7 @@ export default function AttendancePage() {
   const [tab, setTab] = useState<"daily" | "summary">("daily");
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
   const [sections, setSections] = useState<{ id: string; class_id: string; class_name: string; section_name: string }[]>([]);
-  const [classId, setClassId] = useState("");
+  const [className, setClassName] = useState("");
   const [sectionName, setSectionName] = useState("");
   const initialized = useRef(false);
   const [date, setDate] = useState(todayISO());
@@ -48,12 +48,14 @@ export default function AttendancePage() {
   const [logs, setLogs] = useState<{ student_name: string; old_status: string; new_status: string; reason: string; changed_at: string; changed_by_name: string | null }[]>([]);
   const [summary, setSummary] = useState<SummaryRow[]>([]);
   const [correcting, setCorrecting] = useState<RosterRow | null>(null);
-  const [corrStatus, setCorrStatus] = useState<Status>("present");
+  const [corrStatus, setCorrStatus] = useState<string>("present");
   const [corrReason, setCorrReason] = useState("");
   const [dailyLoading, setDailyLoading] = useState(false);
   const dailyRequest = useRef(0);
 
-  const sectionsForClass = sections.filter((s) => s.class_id === classId);
+  const matchedClass = classes.find((c) => c.name.toLowerCase() === className.trim().toLowerCase());
+  const classId = matchedClass?.id || "";
+  const sectionsForClass = classId ? sections.filter((s) => s.class_id === classId) : [];
   const matchedSection = sectionsForClass.find(
     (s) => s.section_name.toLowerCase() === sectionName.trim().toLowerCase()
   );
@@ -95,10 +97,10 @@ export default function AttendancePage() {
       initialized.current = true;
       const firstSec = (d.sections || []).find((s: { id: string }) => s.id === d.sectionId) || d.sections?.[0];
       if (firstSec) {
-        setClassId(firstSec.class_id);
+        setClassName(firstSec.class_name);
         setSectionName(firstSec.section_name);
       } else if (d.classes?.[0]) {
-        setClassId(d.classes[0].id);
+        setClassName(d.classes[0].name);
       }
     }
     setSession(d.session);
@@ -111,7 +113,12 @@ export default function AttendancePage() {
   }, [date, sectionId, classId, sectionName]);
 
   const loadSummary = useCallback(async () => {
+    const trimmedClass = className.trim();
     const trimmedName = sectionName.trim();
+    if (trimmedClass && !classId) {
+      setSummary([]);
+      return;
+    }
     const qs = new URLSearchParams({
       mode: "summary",
       month,
@@ -126,7 +133,7 @@ export default function AttendancePage() {
       setSections(d.sections || []);
       setSummary(d.summary || []);
     }
-  }, [month, sectionId, classId, sectionName]);
+  }, [month, sectionId, classId, className, sectionName]);
 
   useEffect(() => {
     if (tab === "daily") void loadDaily();
@@ -153,10 +160,14 @@ export default function AttendancePage() {
   async function submitCorrection(e: React.FormEvent) {
     e.preventDefault();
     if (!correcting?.record_id) return;
+    const normalized = corrStatus.trim().toLowerCase() as Status;
+    if (!["present", "absent", "late", "excused"].includes(normalized)) {
+      return toast("Enter present, absent, late, or excused.", "error");
+    }
     const res = await fetch("/api/v1/attendance/correct", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ recordId: correcting.record_id, newStatus: corrStatus, reason: corrReason }),
+      body: JSON.stringify({ recordId: correcting.record_id, newStatus: normalized, reason: corrReason }),
     });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) return toast(d.error || "Correction failed", "error");
@@ -172,6 +183,8 @@ export default function AttendancePage() {
         eyebrow="Attendance Management"
         title="Daily Roll Call & Reports"
         subtitle="1-tap attendance taking. Prevents duplicates, skips holidays, and logs every correction with a reason."
+        onBack={tab !== "daily" ? () => setTab("daily") : undefined}
+        backLabel={tab !== "daily" ? "Back to Daily" : "Back"}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -184,12 +197,22 @@ export default function AttendancePage() {
           </button>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <select aria-label="Class" className="input-light w-auto" value={classId} onChange={(e) => setClassId(e.target.value)}>
-            <option value="">Select class</option>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
+          <div>
+            <input
+              aria-label="Class"
+              list="attendance-class-options"
+              maxLength={60}
+              className="input-light w-40"
+              placeholder="Class (e.g. Class 5)"
+              value={className}
+              onChange={(e) => setClassName(e.target.value)}
+            />
+            <datalist id="attendance-class-options">
+              {classes.map((c) => (
+                <option key={c.id} value={c.name} />
+              ))}
+            </datalist>
+          </div>
           <input
             aria-label="Section"
             list="attendance-section-options"
@@ -372,13 +395,22 @@ export default function AttendancePage() {
       >
         <form onSubmit={submitCorrection} className="space-y-4">
           <div>
-            <label className="text-[13px] font-semibold text-ink-muted80">New Status</label>
-            <select className="input-light mt-1" value={corrStatus} onChange={(e) => setCorrStatus(e.target.value as Status)}>
-              <option value="present">Present</option>
-              <option value="absent">Absent</option>
-              <option value="late">Late</option>
-              <option value="excused">Excused</option>
-            </select>
+            <label htmlFor="attendance-corr-status" className="text-[13px] font-semibold text-ink-muted80">New Status</label>
+            <input
+              id="attendance-corr-status"
+              list="attendance-status-options"
+              required
+              className="input-light mt-1"
+              placeholder="e.g. present, absent, late, excused"
+              value={corrStatus}
+              onChange={(e) => setCorrStatus(e.target.value)}
+            />
+            <datalist id="attendance-status-options">
+              <option value="present" />
+              <option value="absent" />
+              <option value="late" />
+              <option value="excused" />
+            </datalist>
           </div>
           <div>
             <label className="text-[13px] font-semibold text-ink-muted80">Reason (required) *</label>

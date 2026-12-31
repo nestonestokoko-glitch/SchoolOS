@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Plus, Printer, RotateCcw, Download, IndianRupee } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useApp } from "@/components/AppContext";
-import { KpiCard, Modal, PageHeader, StatusPill } from "@/components/UI";
+import { BackButton, KpiCard, Modal, PageHeader, StatusPill } from "@/components/UI";
 import { formatDate, formatINR, todayISO } from "@/lib/format";
 
 interface InvoiceRow {
@@ -70,8 +70,8 @@ export default function FeesPage() {
   const [invOpen, setInvOpen] = useState(false);
   const [invForm, setInvForm] = useState({
     targetMode: "class" as "class" | "student",
-    classId: "",
-    studentId: "",
+    className: "",
+    studentLabel: "",
     billingLabel: "January 2027 Tuition Fee",
     dueDate: todayISO(),
     amountRupees: "1500",
@@ -85,11 +85,6 @@ export default function FeesPage() {
     if (res.ok) {
       const d = await res.json();
       setData(d);
-      setInvForm((p) => ({
-        ...p,
-        classId: p.classId || d.classes?.[0]?.id || "",
-        studentId: p.studentId || d.students?.[0]?.id || "",
-      }));
     }
   }, []);
 
@@ -136,13 +131,30 @@ export default function FeesPage() {
 
   async function handleCreateInvoice(e: React.FormEvent) {
     e.preventDefault();
+    const matchedClass = invForm.targetMode === "class"
+      ? data?.classes.find((c) => c.name.toLowerCase() === invForm.className.trim().toLowerCase())
+      : undefined;
+    const matchedStudent = invForm.targetMode === "student"
+      ? data?.students.find((s) => {
+          const q = invForm.studentLabel.trim().toLowerCase();
+          return `${s.full_name} (${s.admission_no})`.toLowerCase() === q
+            || s.admission_no.toLowerCase() === q
+            || s.full_name.toLowerCase() === q;
+        })
+      : undefined;
+    if (invForm.targetMode === "class" && !matchedClass) {
+      return toast("Enter an existing class name from your school.", "error");
+    }
+    if (invForm.targetMode === "student" && !matchedStudent) {
+      return toast("Enter a matching student name or admission number.", "error");
+    }
     const res = await fetch("/api/v1/fees/actions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "create_invoice",
-        classId: invForm.targetMode === "class" ? invForm.classId : undefined,
-        studentId: invForm.targetMode === "student" ? invForm.studentId : undefined,
+        classId: matchedClass?.id,
+        studentId: matchedStudent?.id,
         billingLabel: invForm.billingLabel,
         dueDate: invForm.dueDate,
         amountRupees: Number(invForm.amountRupees),
@@ -176,6 +188,8 @@ export default function FeesPage() {
         eyebrow="Offline Counter Fees · No Online Gateway"
         title="Fees & Printable Receipts"
         subtitle="Record fee receipts collected at your school office counter. Razorpay and online payment gateways are completely removed."
+        onBack={tab !== "invoices" ? () => setTab("invoices") : undefined}
+        backLabel={tab !== "invoices" ? "Back to Invoices" : "Back"}
         actions={
           <>
             <a href="/api/v1/reports?type=daily_closing&format=csv" className="button-secondary inline-flex items-center gap-2 text-[14px]">
@@ -361,7 +375,7 @@ export default function FeesPage() {
           <div className="grid sm:grid-cols-2 gap-3.5">
             <div>
               <label className="text-[13px] font-semibold text-ink-muted80">Amount Received (INR) *</label>
-              <input required type="number" step="0.01" min="1" max={(collecting?.balance_paise || 0) / 100} className="input-light mt-1 tabular-nums" value={collectAmt} onChange={(e) => setCollectAmt(e.target.value)} />
+              <input required type="number" step="0.01" min="1" max={(collecting?.balance_paise || 0) / 100} placeholder="e.g. 1500" className="input-light mt-1 tabular-nums" value={collectAmt} onChange={(e) => setCollectAmt(e.target.value)} />
             </div>
             <div>
               <label className="text-[13px] font-semibold text-ink-muted80">Receipt Date *</label>
@@ -406,18 +420,40 @@ export default function FeesPage() {
             <button type="button" onClick={() => setInvForm({ ...invForm, targetMode: "student" })} className={`px-3.5 py-1.5 rounded-full text-[13px] font-semibold ${invForm.targetMode === "student" ? "bg-primary text-white" : "bg-canvas-lavender text-ink"}`}>Single student</button>
           </div>
           {invForm.targetMode === "class" ? (
-            <select className="input-light" value={invForm.classId} onChange={(e) => setInvForm({ ...invForm, classId: e.target.value })}>
-              {data?.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            <div>
+              <input
+                aria-label="Class"
+                list="fee-class-options"
+                required
+                className="input-light"
+                placeholder="Class (e.g. Class 5)"
+                value={invForm.className}
+                onChange={(e) => setInvForm({ ...invForm, className: e.target.value })}
+              />
+              <datalist id="fee-class-options">
+                {data?.classes.map((c) => <option key={c.id} value={c.name} />)}
+              </datalist>
+            </div>
           ) : (
-            <select className="input-light" value={invForm.studentId} onChange={(e) => setInvForm({ ...invForm, studentId: e.target.value })}>
-              {data?.students.map((s) => <option key={s.id} value={s.id}>{s.full_name} ({s.admission_no})</option>)}
-            </select>
+            <div>
+              <input
+                aria-label="Student"
+                list="fee-student-options"
+                required
+                className="input-light"
+                placeholder="Student name or admission no."
+                value={invForm.studentLabel}
+                onChange={(e) => setInvForm({ ...invForm, studentLabel: e.target.value })}
+              />
+              <datalist id="fee-student-options">
+                {data?.students.map((s) => <option key={s.id} value={`${s.full_name} (${s.admission_no})`} />)}
+              </datalist>
+            </div>
           )}
           <input required className="input-light" placeholder="Billing label" value={invForm.billingLabel} onChange={(e) => setInvForm({ ...invForm, billingLabel: e.target.value })} />
           <div className="grid grid-cols-3 gap-2.5">
-            <div><label className="text-[12px] font-semibold text-ink-muted80">Amount (₹)</label><input required type="number" className="input-light mt-1" value={invForm.amountRupees} onChange={(e) => setInvForm({ ...invForm, amountRupees: e.target.value })} /></div>
-            <div><label className="text-[12px] font-semibold text-ink-muted80">Discount (₹)</label><input type="number" className="input-light mt-1" value={invForm.discountRupees} onChange={(e) => setInvForm({ ...invForm, discountRupees: e.target.value })} /></div>
+            <div><label className="text-[12px] font-semibold text-ink-muted80">Amount (₹)</label><input required type="number" placeholder="e.g. 1500" className="input-light mt-1" value={invForm.amountRupees} onChange={(e) => setInvForm({ ...invForm, amountRupees: e.target.value })} /></div>
+            <div><label className="text-[12px] font-semibold text-ink-muted80">Discount (₹)</label><input type="number" placeholder="e.g. 0" className="input-light mt-1" value={invForm.discountRupees} onChange={(e) => setInvForm({ ...invForm, discountRupees: e.target.value })} /></div>
             <div><label className="text-[12px] font-semibold text-ink-muted80">Due Date</label><input required type="date" className="input-light mt-1" value={invForm.dueDate} onChange={(e) => setInvForm({ ...invForm, dueDate: e.target.value })} /></div>
           </div>
           <input className="input-light" placeholder="Discount / scholarship reason (optional)" value={invForm.discountReason} onChange={(e) => setInvForm({ ...invForm, discountReason: e.target.value })} />
@@ -432,6 +468,9 @@ export default function FeesPage() {
       {printing && data && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(7,3,15,0.75)" }}>
           <div className="bg-white rounded-[18px] p-8 max-w-lg w-full print-sheet border border-hairline-light">
+            <div className="mb-3 no-print">
+              <BackButton label="Back" onClick={() => setPrinting(null)} />
+            </div>
             <div className="text-center border-b border-hairline-light pb-4 mb-5">
               <h2 className="text-[22px] font-bold text-ink">{data.school.name}</h2>
               <p className="text-[13px] text-ink-muted60">

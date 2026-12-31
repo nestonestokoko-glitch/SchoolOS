@@ -4,6 +4,7 @@ import { RowDataPacket } from "mysql2/promise";
 import { apiError, logAudit, requireSchoolPerm } from "@/lib/auth";
 import { execute, query, withTransaction } from "@/lib/db";
 import { newId } from "@/lib/format";
+import { findOrCreateClass } from "@/lib/sections";
 import { isoDate } from "@/lib/validation";
 
 export async function GET() {
@@ -69,7 +70,8 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("create_section"),
-    classId: z.string().uuid(),
+    classId: z.string().uuid().optional(),
+    className: z.string().trim().min(1).max(60).optional(),
     name: z.string().min(1).max(30),
     roomNo: z.string().max(30).optional(),
     capacity: z.number().int().positive().optional(),
@@ -123,13 +125,23 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === "create_section") {
-      const parent = await query<RowDataPacket>("SELECT id FROM classes WHERE id = ? AND school_id = ? LIMIT 1", [body.classId, schoolId]);
-      if (!parent.length) return NextResponse.json({ error: "Select a class in your school." }, { status: 400 });
+      if (!body.classId && !body.className) {
+        return NextResponse.json({ error: "Enter a class name." }, { status: 400 });
+      }
+      if (body.classId) {
+        const parent = await query<RowDataPacket>("SELECT id FROM classes WHERE id = ? AND school_id = ? LIMIT 1", [body.classId, schoolId]);
+        if (!parent.length) return NextResponse.json({ error: "Select a class in your school." }, { status: 400 });
+      }
       const id = newId();
-      await execute(
-        `INSERT INTO sections (id, school_id, class_id, name, room_no, class_teacher_staff_id, capacity) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [id, schoolId, body.classId, body.name.trim(), body.roomNo || null, body.classTeacherStaffId || null, body.capacity ?? 45]
-      );
+      await withTransaction(async (conn) => {
+        const resolvedClassId = body.classId
+          ? body.classId
+          : await findOrCreateClass(conn, { schoolId, className: body.className! });
+        await conn.execute(
+          `INSERT INTO sections (id, school_id, class_id, name, room_no, class_teacher_staff_id, capacity) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [id, schoolId, resolvedClassId, body.name.trim(), body.roomNo || null, body.classTeacherStaffId || null, body.capacity ?? 45]
+        );
+      });
       return NextResponse.json({ id }, { status: 201 });
     }
 

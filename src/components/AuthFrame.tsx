@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { BrandMark } from "./AppShell";
 import { SchoolIllustration } from "./SchoolIllustration";
 
@@ -17,7 +18,15 @@ export function AuthFrame({ children, mode = "login" }: { children: React.ReactN
     <main className="auth-main">
       <Link href="/" className="auth-mobile-brand"><BrandMark /> SchoolOS</Link>
       <div className="auth-mobile-art" aria-hidden="true"><SchoolIllustration scene={mode === "register" ? "enrolment" : "library"} /></div>
-      <div className="auth-form-wrap">{children}</div>
+      <div className="auth-form-wrap">
+        <div className="mb-4">
+          <Link href="/" className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full border-2 border-ink bg-white hover:bg-canvas-lavender text-ink text-[13.5px] font-semibold transition">
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Back to Home</span>
+          </Link>
+        </div>
+        {children}
+      </div>
     </main>
   </div>;
 }

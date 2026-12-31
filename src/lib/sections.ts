@@ -57,3 +57,91 @@ export async function verifyClassInSchool(
   );
   return Boolean(row);
 }
+
+export async function findClassByName(
+  schoolId: string,
+  className: string
+): Promise<{ id: string; name: string } | null> {
+  const trimmed = className.trim();
+  if (!trimmed) return null;
+  const row = await queryOne<RowDataPacket & { id: string; name: string }>(
+    `SELECT id, name FROM classes WHERE school_id = ? AND LOWER(name) = LOWER(?) LIMIT 1`,
+    [schoolId, trimmed]
+  );
+  return row ? { id: String(row.id), name: String(row.name) } : null;
+}
+
+export async function findOrCreateClass(
+  conn: PoolConnection,
+  params: { schoolId: string; className: string }
+): Promise<string> {
+  const trimmed = params.className.trim();
+  const [existing] = await conn.execute<RowDataPacket[]>(
+    `SELECT id FROM classes WHERE school_id = ? AND LOWER(name) = LOWER(?) LIMIT 1`,
+    [params.schoolId, trimmed]
+  );
+  if (existing[0]?.id) return String(existing[0].id);
+
+  const id = newId();
+  try {
+    await conn.execute(
+      `INSERT INTO classes (id, school_id, name, sort_order) VALUES (?, ?, ?, 50)`,
+      [id, params.schoolId, trimmed]
+    );
+    return id;
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "ER_DUP_ENTRY") {
+      const [retry] = await conn.execute<RowDataPacket[]>(
+        `SELECT id FROM classes WHERE school_id = ? AND LOWER(name) = LOWER(?) LIMIT 1`,
+        [params.schoolId, trimmed]
+      );
+      if (retry[0]?.id) return String(retry[0].id);
+    }
+    throw err;
+  }
+}
+
+export async function findSubjectByName(
+  schoolId: string,
+  subjectName: string
+): Promise<{ id: string; name: string } | null> {
+  const trimmed = subjectName.trim();
+  if (!trimmed) return null;
+  const row = await queryOne<RowDataPacket & { id: string; name: string }>(
+    `SELECT id, name FROM subjects WHERE school_id = ? AND LOWER(name) = LOWER(?) LIMIT 1`,
+    [schoolId, trimmed]
+  );
+  return row ? { id: String(row.id), name: String(row.name) } : null;
+}
+
+export async function findOrCreateSubject(
+  conn: PoolConnection,
+  params: { schoolId: string; subjectName: string }
+): Promise<string> {
+  const trimmed = params.subjectName.trim();
+  const [existing] = await conn.execute<RowDataPacket[]>(
+    `SELECT id FROM subjects WHERE school_id = ? AND LOWER(name) = LOWER(?) LIMIT 1`,
+    [params.schoolId, trimmed]
+  );
+  if (existing[0]?.id) return String(existing[0].id);
+
+  const id = newId();
+  try {
+    await conn.execute(
+      `INSERT INTO subjects (id, school_id, name) VALUES (?, ?, ?)`,
+      [id, params.schoolId, trimmed]
+    );
+    return id;
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "ER_DUP_ENTRY") {
+      const [retry] = await conn.execute<RowDataPacket[]>(
+        `SELECT id FROM subjects WHERE school_id = ? AND LOWER(name) = LOWER(?) LIMIT 1`,
+        [params.schoolId, trimmed]
+      );
+      if (retry[0]?.id) return String(retry[0].id);
+    }
+    throw err;
+  }
+}

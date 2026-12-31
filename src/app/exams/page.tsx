@@ -40,9 +40,11 @@ export default function ExamsPage() {
   const [selectedSubj, setSelectedSubj] = useState("");
   const [tab, setTab] = useState<"marks" | "cards">("cards");
   const [draft, setDraft] = useState<Record<string, { val: string; absent: boolean }>>({});
+  const [examInput, setExamInput] = useState("");
+  const [subjInput, setSubjInput] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const requestId = useRef(0);
-  const [form, setForm] = useState({ name: "", classId: "", examType: "unit_test", startDate: todayISO(), maxMarks: "100", subjectIds: [] as string[] });
+  const [form, setForm] = useState({ name: "", className: "", examType: "unit_test", startDate: todayISO(), maxMarks: "100", subjectIds: [] as string[] });
 
   const load = useCallback(async (exId?: string) => {
     const request = ++requestId.current;
@@ -52,10 +54,14 @@ export default function ExamsPage() {
     const d: ExamsData = await res.json();
     if (request !== requestId.current) return;
     setData(d);
-    setSelectedExam(d.detail?.exam.id || "");
-    if (d.classes[0]) setForm(p => ({ ...p, classId: p.classId || d.classes[0].id }));
-    setSelectedSubj(prev => d.detail?.examSubjects.some(x => x.id === prev) ? prev : d.detail?.examSubjects[0]?.id || "");
-  }, []);
+    const activeExamId = d.detail?.exam.id || "";
+    setSelectedExam(activeExamId);
+    const activeExam = d.exams.find((ex) => ex.id === activeExamId);
+    setExamInput(activeExam ? `${activeExam.name} (${activeExam.class_name})` : "");
+    const nextSubj = d.detail?.examSubjects.find((x) => x.id === selectedSubj) || d.detail?.examSubjects[0];
+    setSelectedSubj(nextSubj?.id || "");
+    setSubjInput(nextSubj ? `${nextSubj.subject_name} (Max ${nextSubj.max_marks})` : "");
+  }, [selectedSubj]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -101,15 +107,31 @@ export default function ExamsPage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    const className = form.className.trim();
+    if (!className) return toast("Enter a class name.", "error");
+    const matchedClass = data?.classes.find((c) => c.name.toLowerCase() === className.toLowerCase());
+    const normalizedType = form.examType.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const examType = ["unit_test", "monthly_test", "half_yearly", "annual", "practical"].includes(normalizedType)
+      ? normalizedType
+      : "unit_test";
     const res = await fetch("/api/v1/exams", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "create_exam", ...form, maxMarks: Number(form.maxMarks) }),
+      body: JSON.stringify({
+        action: "create_exam",
+        name: form.name,
+        ...(matchedClass ? { classId: matchedClass.id } : { className }),
+        examType,
+        startDate: form.startDate,
+        subjectIds: form.subjectIds,
+        maxMarks: Number(form.maxMarks),
+      }),
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return toast(j.error || "Create exam failed", "error");
     toast("Exam created");
     setCreateOpen(false);
+    setForm((p) => ({ ...p, name: "", className: "" }));
     setSelectedExam(j.id);
     setData(null);
     void load(j.id);
@@ -121,6 +143,8 @@ export default function ExamsPage() {
         eyebrow="Examinations"
         title="Exams, Marks & Report Cards"
         subtitle="Enter subject marks, calculate grades automatically, publish results to the Parent Portal, and print clean report cards."
+        onBack={tab !== "cards" ? () => setTab("cards") : undefined}
+        backLabel={tab !== "cards" ? "Back to Cards" : "Back"}
         actions={
           <>
             <button onClick={() => window.print()} className="button-secondary inline-flex items-center gap-2 text-[14px]">
@@ -141,9 +165,28 @@ export default function ExamsPage() {
           <button onClick={() => setTab("marks")} className={`px-4 py-2 rounded-full text-[13.5px] font-semibold ${tab === "marks" ? "bg-primary text-white" : "bg-white border border-hairline-light text-ink-muted80"}`}>Enter Marks</button>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <select aria-label="Examination" className="input-light w-auto" value={selectedExam} onChange={(e) => { setSelectedExam(e.target.value); setData(null); void load(e.target.value); }}>
-            {data?.exams.map((ex) => <option key={ex.id} value={ex.id}>{ex.name} ({ex.class_name})</option>)}
-          </select>
+          <div>
+            <input
+              aria-label="Examination"
+              list="exam-picker-options"
+              className="input-light w-56"
+              placeholder="Choose exam…"
+              value={examInput}
+              onChange={(e) => {
+                const v = e.target.value;
+                setExamInput(v);
+                const match = data?.exams.find((ex) => `${ex.name} (${ex.class_name})`.toLowerCase() === v.trim().toLowerCase() || ex.name.toLowerCase() === v.trim().toLowerCase());
+                if (match && match.id !== selectedExam) {
+                  setSelectedExam(match.id);
+                  setData(null);
+                  void load(match.id);
+                }
+              }}
+            />
+            <datalist id="exam-picker-options">
+              {data?.exams.map((ex) => <option key={ex.id} value={`${ex.name} (${ex.class_name})`} />)}
+            </datalist>
+          </div>
           {data?.detail && <StatusPill status={data.detail.exam.status} />}
           {can("results.publish") && data?.detail?.exam.status !== "published" && (
             <button onClick={() => void setStatus("published")} className="button-primary text-[13px] min-h-[36px] inline-flex items-center gap-1.5">
@@ -156,9 +199,24 @@ export default function ExamsPage() {
       {tab === "marks" && data?.detail && (
         <div className="card-light overflow-hidden">
           <div className="p-4 bg-canvas-lavender/60 border-b border-hairline-light flex flex-wrap items-center justify-between gap-3">
-            <select aria-label="Exam subject" className="input-light w-auto" value={selectedSubj} onChange={(e) => setSelectedSubj(e.target.value)}>
-              {data.detail.examSubjects.map((es) => <option key={es.id} value={es.id}>{es.subject_name} (Max {es.max_marks})</option>)}
-            </select>
+            <div>
+              <input
+                aria-label="Exam subject"
+                list="exam-subject-picker-options"
+                className="input-light w-56"
+                placeholder="Choose subject…"
+                value={subjInput}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setSubjInput(v);
+                  const match = data.detail?.examSubjects.find((es) => `${es.subject_name} (Max ${es.max_marks})`.toLowerCase() === v.trim().toLowerCase() || es.subject_name.toLowerCase() === v.trim().toLowerCase());
+                  if (match) setSelectedSubj(match.id);
+                }}
+              />
+              <datalist id="exam-subject-picker-options">
+                {data.detail.examSubjects.map((es) => <option key={es.id} value={`${es.subject_name} (Max ${es.max_marks})`} />)}
+              </datalist>
+            </div>
             {can("marks.enter") && (
               <button onClick={() => void saveMarks()} className="button-primary text-[13.5px] min-h-[38px] inline-flex items-center gap-2">
                 <Save className="w-4 h-4" /> Save marks
@@ -230,23 +288,45 @@ export default function ExamsPage() {
         </div>
       )}
 
-      <Modal open={createOpen} title="Create Examination" subtitle="Pick class, subjects, and max marks." onClose={() => setCreateOpen(false)}>
+      <Modal open={createOpen} title="Create Examination" subtitle="Enter class, exam type, subjects, and max marks." onClose={() => setCreateOpen(false)}>
         <form onSubmit={handleCreate} className="space-y-4">
           <input required className="input-light" placeholder="e.g. Half-Yearly Exam 2026" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <label className="block text-[13px] font-semibold text-ink-muted80">Exam start date
             <input type="date" className="input-light mt-1" value={form.startDate} onChange={e => setForm({ ...form, startDate: e.target.value })} />
           </label>
-          <div className="grid grid-cols-3 gap-2.5">
-            <select className="input-light" value={form.classId} onChange={(e) => setForm({ ...form, classId: e.target.value })}>
-              {data?.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-            <select className="input-light" value={form.examType} onChange={(e) => setForm({ ...form, examType: e.target.value })}>
-              <option value="unit_test">Unit Test</option>
-              <option value="monthly_test">Monthly Test</option>
-              <option value="half_yearly">Half-Yearly</option>
-              <option value="annual">Annual</option>
-              <option value="practical">Practical</option>
-            </select>
+          <div className="grid sm:grid-cols-3 gap-2.5">
+            <div>
+              <input
+                aria-label="Class"
+                list="exam-class-options"
+                required
+                maxLength={60}
+                className="input-light"
+                placeholder="Class (e.g. Class 5)"
+                value={form.className}
+                onChange={(e) => setForm({ ...form, className: e.target.value })}
+              />
+              <datalist id="exam-class-options">
+                {data?.classes.map((c) => <option key={c.id} value={c.name} />)}
+              </datalist>
+            </div>
+            <div>
+              <input
+                aria-label="Exam type"
+                list="exam-type-options"
+                className="input-light"
+                placeholder="e.g. unit_test, annual"
+                value={form.examType}
+                onChange={(e) => setForm({ ...form, examType: e.target.value })}
+              />
+              <datalist id="exam-type-options">
+                <option value="unit_test" />
+                <option value="monthly_test" />
+                <option value="half_yearly" />
+                <option value="annual" />
+                <option value="practical" />
+              </datalist>
+            </div>
             <input type="number" className="input-light" value={form.maxMarks} onChange={(e) => setForm({ ...form, maxMarks: e.target.value })} placeholder="Max marks" />
           </div>
           <div>

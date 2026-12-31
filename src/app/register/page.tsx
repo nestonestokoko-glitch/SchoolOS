@@ -48,9 +48,21 @@ export default function RegisterPage() {
       <div className="auth-fields">
         {field(fields[0])}
         <div className="auth-field"><label htmlFor="register-board">Board</label>
-          <select id="register-board" className="input-light" value={form.board} onChange={e => setForm({ ...form, board: e.target.value })}>
-            <option>CBSE</option><option>BSEB</option><option>ICSE</option><option>State Board</option>
-          </select>
+          <input
+            id="register-board"
+            list="register-board-options"
+            maxLength={40}
+            className="input-light"
+            placeholder="e.g. CBSE, BSEB, ICSE, State Board"
+            value={form.board}
+            onChange={e => setForm({ ...form, board: e.target.value })}
+          />
+          <datalist id="register-board-options">
+            <option value="CBSE" />
+            <option value="BSEB" />
+            <option value="ICSE" />
+            <option value="State Board" />
+          </datalist>
         </div>
         {fields.slice(1, -1).map(field)}
         {field(fields[fields.length - 1])}

@@ -42,20 +42,15 @@ const testDate = new Date(Date.UTC(2030, 0, 1) + (Number(suffix) % 10000) * 8640
     await page.waitForURL("**/dashboard");
     assert.match(await page.locator("h1").innerText(), /Rajesh/);
   });
-  await test("Student form allows typing any section even for classes without sections", async () => {
-    const created = await context.request.post(base + "/api/v1/academics", {
-      data: { action: "create_class", name: "QA Empty " + suffix, sortOrder: 99 },
-    });
-    assert.ok(created.ok());
-    const { id } = await created.json();
+  await test("Student form allows typing any class and section freely", async () => {
     await goto("/students?create=1");
     const d = page.getByRole("dialog", { name: "Add New Student" });
-    await d.locator("#student-class").selectOption(id);
+    await d.locator("#student-class").fill("QA Empty " + suffix);
     assert.equal(await d.locator("#student-section").isDisabled(), false);
     assert.equal(await d.getByRole("button", { name: "Save student" }).isDisabled(), true);
     await d.locator("#student-section").fill("Lotus");
     assert.equal(await d.getByRole("button", { name: "Save student" }).isEnabled(), true);
-    await d.getByRole("button", { name: "Cancel" }).click();
+    await d.getByRole("button", { name: "Back" }).click();
   });
   await test("Student name, date, class and section", async () => {
     await goto("/students?create=1");
@@ -63,14 +58,15 @@ const testDate = new Date(Date.UTC(2030, 0, 1) + (Number(suffix) % 10000) * 8640
     await d.waitFor();
     await d.getByPlaceholder("SVM-2026-015").fill("QA-" + suffix);
     await d.getByPlaceholder("Student full name").fill(studentName);
-    const selects = d.locator("select");
     const options = await (await context.request.get(base + "/api/v1/students/options")).json();
+    const class6 = options.classes.find(c => c.name === "Class 6");
+    assert.ok(class6, "Class 6 is required");
     const otherClass = options.classes.find(c => c.name !== "Class 6" && options.sections.some(s => s.class_id === c.id));
     assert.ok(otherClass, "A second class with sections is required");
     const otherSection = options.sections.find(s => s.class_id === otherClass.id);
-    await selects.nth(0).selectOption({ label: "Class 6" });
+    await d.locator("#student-class").fill("Class 6");
     await d.locator("#student-section").fill("A");
-    classId = await selects.nth(0).inputValue();
+    classId = class6.id;
     sectionId = options.sections.find(s => s.class_id === classId && s.name.toLowerCase() === "a")?.id || "";
     assert.ok(sectionId, "Section A should exist for Class 6");
     const mismatch = await context.request.post(base + "/api/v1/students", {
@@ -81,7 +77,7 @@ const testDate = new Date(Date.UTC(2030, 0, 1) + (Number(suffix) % 10000) * 8640
     await d.locator('input[type="date"]').fill("2014-05-12");
     await d.getByPlaceholder("Parent / guardian name").fill("Riya Test");
     await d.getByPlaceholder("10-digit mobile").fill("9876543210");
-    await selects.nth(1).selectOption({ label: "Mother" });
+    await d.locator("#student-relation").fill("Mother");
     const body = await postClick(d.getByRole("button", { name: "Save student" }), "students");
     studentId = body.id;
     await page.getByPlaceholder(/Search by name/).fill(studentName);
@@ -95,7 +91,7 @@ const testDate = new Date(Date.UTC(2030, 0, 1) + (Number(suffix) % 10000) * 8640
   await test("Attendance date, section and status", async () => {
     assert.ok(studentId);
     await goto("/attendance");
-    await page.getByLabel("Class").selectOption(classId);
+    await page.getByLabel("Class").fill("Class 6");
     await page.getByLabel("Section").fill("A");
     await page.locator('input[type="date"]').fill(testDate);
     const row = page.locator("div").filter({ has: page.getByText(studentName, { exact: true }) }).filter({ has: page.getByRole("button", { name: "absent", exact: true }) }).last();
@@ -129,9 +125,9 @@ const testDate = new Date(Date.UTC(2030, 0, 1) + (Number(suffix) % 10000) * 8640
     await goto("/homework");
     await page.getByRole("button", { name: "Assign homework" }).click();
     const d = page.getByRole("dialog", { name: "Assign Homework" });
-    await d.getByLabel("Class").selectOption(classId);
+    await d.getByLabel("Class").fill("Class 6");
     await d.getByLabel("Section").fill("A");
-    await d.getByLabel("Subject").selectOption({ label: "Mathematics" });
+    await d.getByLabel("Subject").fill("Mathematics");
     await d.getByPlaceholder("Homework title").fill(homeworkTitle);
     await d.locator("textarea").fill("Solve questions one through five.");
     await d.locator('input[type="date"]').fill("2027-02-10");
@@ -145,7 +141,7 @@ const testDate = new Date(Date.UTC(2030, 0, 1) + (Number(suffix) % 10000) * 8640
     await page.getByRole("button", { name: "Generate invoices" }).click();
     const d = page.getByRole("dialog", { name: "Generate Fee Invoices" });
     await d.getByRole("button", { name: "Single student" }).click();
-    await d.locator("select").selectOption(studentId);
+    await d.getByLabel("Student").fill(studentName);
     await d.getByPlaceholder("Billing label").fill(invoiceLabel);
     await d.locator('input[type="date"]').fill("2027-02-15");
     await postClick(d.getByRole("button", { name: "Create invoices" }), "fees/actions");
@@ -157,7 +153,7 @@ const testDate = new Date(Date.UTC(2030, 0, 1) + (Number(suffix) % 10000) * 8640
   });
   await test("Timetable subject and teacher selection", async () => {
     await goto("/timetable");
-    await page.getByLabel("Class").selectOption(classId);
+    await page.getByLabel("Class").fill("Class 6");
     await page.getByLabel("Section").fill("A");
     const slot = page.getByRole("button", { name: "Add period slot" }).first();
     await page.waitForFunction(() => !!document.querySelector('tbody tr td button[aria-label="Add period slot"]'));

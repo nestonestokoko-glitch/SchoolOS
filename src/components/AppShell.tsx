@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Users, GraduationCap, CalendarCheck, ReceiptIndianRupee,
   FileSpreadsheet, Clock, BookOpen, Megaphone, UserCheck, BarChart3, Settings,
   ShieldCheck, Home, LogOut, Menu, X, Search, Building2, Bell, ChevronRight,
-  ChevronsUpDown,
+  ChevronsUpDown, ArrowLeft,
 } from "lucide-react";
 import { useApp } from "./AppContext";
 
@@ -140,7 +140,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="workspace-main">
       <header className="workspace-topbar no-print">
         <button className="mobile-menu" onClick={() => setDrawer(true)} aria-label="Open navigation"><Menu size={21} /></button>
-        <div className="breadcrumb"><span>Workspace</span><ChevronRight size={15} /><strong>{current?.label || "SchoolOS"}</strong></div>
+        {pathname !== "/dashboard" && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 min-h-[38px] px-3 rounded-xl border-2 border-ink bg-white hover:bg-canvas-lavender text-ink text-[13px] font-semibold shrink-0"
+            aria-label="Go back"
+            onClick={() => {
+              if (typeof window !== "undefined" && window.history.length > 1) router.back();
+              else router.push("/dashboard");
+            }}
+          >
+            <ArrowLeft size={16} />
+            <span className="hidden sm:inline">Back</span>
+          </button>
+        )}
+        <div className="breadcrumb min-w-0"><span>Workspace</span><ChevronRight size={15} /><strong className="truncate">{current?.label || "SchoolOS"}</strong></div>
         <div className="topbar-actions">
           <button className="search-trigger" onClick={() => { setSearch(""); setSearchOpen(true); }}>
             <Search size={17} /><span>Search modules</span><kbd>Ctrl K</kbd>
@@ -154,7 +168,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
     {searchOpen && <div className="search-backdrop no-print" onClick={() => setSearchOpen(false)}>
       <div className="search-dialog" role="dialog" aria-modal="true" aria-label="Search modules" onClick={e => e.stopPropagation()}>
-        <div className="search-dialog-input"><Search size={20} /><input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search school modules…" /><button onClick={() => setSearchOpen(false)}>Esc</button></div>
+        <div className="search-dialog-input"><Search size={20} /><input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search school modules…" /><button type="button" onClick={() => setSearchOpen(false)}>Back</button></div>
         <div className="search-results">
           <p>School modules</p>
           {items.filter(i => i.label.toLowerCase().includes(search.toLowerCase())).map(({ href, label, icon: Icon }) =>

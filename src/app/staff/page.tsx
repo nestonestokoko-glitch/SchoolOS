@@ -50,10 +50,14 @@ export default function StaffPage() {
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
+    const roleCode = form.roleCode.trim().toLowerCase();
+    if (form.createLogin && !["teacher", "accountant", "administrator", "principal"].includes(roleCode)) {
+      return toast("Enter teacher, accountant, administrator, or principal.", "error");
+    }
     const res = await fetch("/api/v1/staff", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify({ ...form, ...(form.createLogin ? { roleCode } : { roleCode: undefined }) }),
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return toast(j.error || "Could not add staff", "error");
@@ -125,12 +129,22 @@ export default function StaffPage() {
           </label>
           {form.createLogin && (
             <div className="grid sm:grid-cols-2 gap-3 p-3.5 rounded-[12px] bg-canvas-lavender">
-              <select aria-label="Staff role" className="input-light" value={form.roleCode} onChange={(e) => setForm({ ...form, roleCode: e.target.value })}>
-                <option value="teacher">Teacher (no financial totals)</option>
-                <option value="accountant">Accountant (offline fees)</option>
-                <option value="administrator">Administrator</option>
-                <option value="principal">Principal</option>
-              </select>
+              <div>
+                <input
+                  aria-label="Staff role"
+                  list="staff-role-options"
+                  className="input-light"
+                  placeholder="Role (e.g. teacher, accountant, principal)"
+                  value={form.roleCode}
+                  onChange={(e) => setForm({ ...form, roleCode: e.target.value })}
+                />
+                <datalist id="staff-role-options">
+                  <option value="teacher" />
+                  <option value="accountant" />
+                  <option value="administrator" />
+                  <option value="principal" />
+                </datalist>
+              </div>
               <input required type="password" minLength={8} className="input-light" placeholder="Initial password (8+ chars)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
             </div>
           )}

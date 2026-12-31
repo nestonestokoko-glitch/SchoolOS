@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { X } from "lucide-react";
-import { usePathname } from "next/navigation";
+import { ArrowLeft, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
 import { SchoolIllustration, SchoolScene } from "./SchoolIllustration";
 
 const moduleScenes: Record<string, SchoolScene> = {
@@ -16,21 +16,67 @@ function useModuleScene(): SchoolScene {
   return moduleScenes[pathname.split("/")[1]] || "campus";
 }
 
+export function BackButton({
+  fallback = "/dashboard",
+  label = "Back",
+  onClick,
+  className = "",
+}: {
+  fallback?: string;
+  label?: string;
+  onClick?: () => void;
+  className?: string;
+}) {
+  const router = useRouter();
+  function handleClick() {
+    if (onClick) return onClick();
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push(fallback);
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      aria-label={label}
+      className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full border-2 border-ink bg-white hover:bg-canvas-lavender text-ink text-[13.5px] font-semibold transition shrink-0 no-print ${className}`}
+    >
+      <ArrowLeft className="w-4 h-4 shrink-0" />
+      <span>{label}</span>
+    </button>
+  );
+}
+
 export function PageHeader({
   eyebrow,
   title,
   subtitle,
   actions,
+  backHref = "/dashboard",
+  backLabel = "Back",
+  showBack = true,
+  onBack,
 }: {
   eyebrow?: string;
   title: string;
   subtitle?: string;
   actions?: React.ReactNode;
+  backHref?: string;
+  backLabel?: string;
+  showBack?: boolean;
+  onBack?: () => void;
 }) {
   const scene = useModuleScene();
   return (
     <div className="page-intro">
       <div className="page-intro-copy">
+        {showBack && (
+          <div className="mb-3 no-print">
+            <BackButton fallback={backHref} label={backLabel} onClick={onBack} />
+          </div>
+        )}
         {eyebrow && (
           <p className="eyebrow text-primary mb-1.5">{eyebrow}</p>
         )}
@@ -201,7 +247,10 @@ export function Modal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 mb-5">
-          <div>
+          <div className="min-w-0">
+            <div className="mb-3">
+              <BackButton label="Back" onClick={onClose} />
+            </div>
             <h2 id={titleId} className="text-[22px] font-bold tracking-[-0.03em] text-ink">{title}</h2>
             {subtitle && <p className="text-[14px] text-ink-muted60 mt-0.5">{subtitle}</p>}
           </div>

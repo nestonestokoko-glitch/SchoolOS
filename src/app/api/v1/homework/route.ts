@@ -4,7 +4,7 @@ import { RowDataPacket } from "mysql2/promise";
 import { apiError, logAudit, requireSchoolPerm } from "@/lib/auth";
 import { execute, query, queryOne, withTransaction } from "@/lib/db";
 import { newId } from "@/lib/format";
-import { findOrCreateSection, verifyClassInSchool } from "@/lib/sections";
+import { findOrCreateClass, findOrCreateSection, findOrCreateSubject, verifyClassInSchool } from "@/lib/sections";
 import { isoDate } from "@/lib/validation";
 
 export async function GET(req: NextRequest) {
@@ -46,15 +46,21 @@ const createSchema = z
   .object({
     sectionId: z.string().uuid().optional(),
     classId: z.string().uuid().optional(),
+    className: z.string().trim().min(1, "Enter a class.").max(60).optional(),
     sectionName: z.string().trim().min(1, "Enter a section.").max(30, "Section name must be 30 characters or less.").optional(),
-    subjectId: z.string().uuid(),
+    subjectId: z.string().uuid().optional(),
+    subjectName: z.string().trim().min(1, "Enter a subject.").max(80).optional(),
     title: z.string().min(2).max(160),
     instructions: z.string().min(4).max(2000),
     dueDate: isoDate,
   })
-  .refine((d) => Boolean(d.sectionId || (d.classId && d.sectionName)), {
-    message: "Select a class and enter a section.",
+  .refine((d) => Boolean(d.sectionId || ((d.classId || d.className) && d.sectionName)), {
+    message: "Enter a class and section.",
     path: ["sectionName"],
+  })
+  .refine((d) => Boolean(d.subjectId || d.subjectName), {
+    message: "Enter a subject.",
+    path: ["subjectName"],
   });
 
 export async function POST(req: NextRequest) {
@@ -64,27 +70,35 @@ export async function POST(req: NextRequest) {
     const { ctx, schoolId } = auth;
     const body = createSchema.parse(await req.json());
 
-    let resolvedSectionId = body.sectionId || "";
-    if (!resolvedSectionId) {
-      if (!body.classId || !body.sectionName || !(await verifyClassInSchool(schoolId, body.classId))) {
-        return NextResponse.json({ error: "Select a valid class from your school." }, { status: 400 });
-      }
-      resolvedSectionId = await withTransaction(async (conn) =>
-        findOrCreateSection(conn, { schoolId, classId: body.classId!, sectionName: body.sectionName! })
-      );
+    if (body.classId && !(await verifyClassInSchool(schoolId, body.classId))) {
+      return NextResponse.json({ error: "Select a valid class from your school." }, { status: 400 });
     }
+
+    const { resolvedSectionId, resolvedSubjectId } = await withTransaction(async (conn) => {
+      let secId = body.sectionId || "";
+      if (!secId) {
+        const clsId = body.classId
+          ? body.classId
+          : await findOrCreateClass(conn, { schoolId, className: body.className! });
+        secId = await findOrCreateSection(conn, { schoolId, classId: clsId, sectionName: body.sectionName! });
+      }
+      const subId = body.subjectId
+        ? body.subjectId
+        : await findOrCreateSubject(conn, { schoolId, subjectName: body.subjectName! });
+      return { resolvedSectionId: secId, resolvedSubjectId: subId };
+    });
 
     const selection = await queryOne<RowDataPacket>(
       `SELECT s.id FROM sections s JOIN subjects sub ON sub.school_id = s.school_id
        WHERE s.id = ? AND sub.id = ? AND s.school_id = ?`,
-      [resolvedSectionId, body.subjectId, schoolId]
+      [resolvedSectionId, resolvedSubjectId, schoolId]
     );
     if (!selection) return NextResponse.json({ error: "Select a section and subject from your school." }, { status: 400 });
     const id = newId();
     await execute(
       `INSERT INTO homework (id, school_id, section_id, subject_id, title, instructions, due_date, created_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, schoolId, resolvedSectionId, body.subjectId, body.title.trim(), body.instructions.trim(), body.dueDate, ctx.userId]
+      [id, schoolId, resolvedSectionId, resolvedSubjectId, body.title.trim(), body.instructions.trim(), body.dueDate, ctx.userId]
     );
     await logAudit({ schoolId, userId: ctx.userId, action: "homework.created", entityType: "homework", entityId: id, summary: `Assigned homework "${body.title}"` });
     return NextResponse.json({ id, sectionId: resolvedSectionId }, { status: 201 });

@@ -83,12 +83,18 @@ export default function SettingsPage() {
         <form onSubmit={save} className="card-light p-6 space-y-4">
           <h2 className="text-[18px] font-bold text-ink">School Profile & Receipts</h2>
           <div className="grid sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2"><label className="text-[12.5px] font-semibold text-ink-muted80">School Name</label><input className="input-light mt-1" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-            <div><label className="text-[12.5px] font-semibold text-ink-muted80">Board</label><input className="input-light mt-1" value={form.board} onChange={(e) => setForm({ ...form, board: e.target.value })} /></div>
-            <div><label className="text-[12.5px] font-semibold text-ink-muted80">Receipt Prefix</label><input className="input-light mt-1 font-mono" value={form.receiptPrefix} onChange={(e) => setForm({ ...form, receiptPrefix: e.target.value })} /></div>
-            <div><label className="text-[12.5px] font-semibold text-ink-muted80">Phone</label><input className="input-light mt-1" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-            <div><label className="text-[12.5px] font-semibold text-ink-muted80">City</label><input className="input-light mt-1" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></div>
-            <div className="sm:col-span-2"><label className="text-[12.5px] font-semibold text-ink-muted80">Address</label><input className="input-light mt-1" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
+            <div className="sm:col-span-2"><label className="text-[12.5px] font-semibold text-ink-muted80">School Name</label><input className="input-light mt-1" placeholder="e.g. Patna Public Academy" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+            <div>
+              <label className="text-[12.5px] font-semibold text-ink-muted80">Board</label>
+              <input list="settings-board-options" className="input-light mt-1" placeholder="e.g. CBSE, BSEB, ICSE" value={form.board} onChange={(e) => setForm({ ...form, board: e.target.value })} />
+              <datalist id="settings-board-options">
+                <option value="CBSE" /><option value="BSEB" /><option value="ICSE" /><option value="State Board" />
+              </datalist>
+            </div>
+            <div><label className="text-[12.5px] font-semibold text-ink-muted80">Receipt Prefix</label><input className="input-light mt-1 font-mono" placeholder="e.g. PPA" value={form.receiptPrefix} onChange={(e) => setForm({ ...form, receiptPrefix: e.target.value })} /></div>
+            <div><label className="text-[12.5px] font-semibold text-ink-muted80">Phone</label><input className="input-light mt-1" placeholder="e.g. 9876543210" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+            <div><label className="text-[12.5px] font-semibold text-ink-muted80">City</label><input className="input-light mt-1" placeholder="e.g. Patna" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></div>
+            <div className="sm:col-span-2"><label className="text-[12.5px] font-semibold text-ink-muted80">Address</label><input className="input-light mt-1" placeholder="Full school address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
           </div>
 
           <div>

@@ -4,7 +4,7 @@ import { RowDataPacket } from "mysql2/promise";
 import { apiError, requireSchoolPerm } from "@/lib/auth";
 import { execute, query, queryOne, withTransaction } from "@/lib/db";
 import { newId } from "@/lib/format";
-import { findOrCreateSection, findSectionByName, verifyClassInSchool } from "@/lib/sections";
+import { findOrCreateClass, findOrCreateSection, findOrCreateSubject, findSectionByName, verifyClassInSchool } from "@/lib/sections";
 
 export async function GET(req: NextRequest) {
   try {
@@ -65,16 +65,22 @@ const slotSchema = z
   .object({
     sectionId: z.string().uuid().optional(),
     classId: z.string().uuid().optional(),
+    className: z.string().trim().min(1, "Enter a class.").max(60).optional(),
     sectionName: z.string().trim().min(1, "Enter a section.").max(30, "Section name must be 30 characters or less.").optional(),
     dayOfWeek: z.number().int().min(1).max(6),
     periodId: z.string().uuid(),
-    subjectId: z.string().uuid(),
+    subjectId: z.string().uuid().optional(),
+    subjectName: z.string().trim().min(1, "Enter a subject.").max(80).optional(),
     staffId: z.string().uuid().optional().nullable(),
     roomNo: z.string().max(30).optional().nullable(),
   })
-  .refine((d) => Boolean(d.sectionId || (d.classId && d.sectionName)), {
-    message: "Select a class and enter a section.",
+  .refine((d) => Boolean(d.sectionId || ((d.classId || d.className) && d.sectionName)), {
+    message: "Enter a class and section.",
     path: ["sectionName"],
+  })
+  .refine((d) => Boolean(d.subjectId || d.subjectName), {
+    message: "Enter a subject.",
+    path: ["subjectName"],
   });
 
 export async function POST(req: NextRequest) {
@@ -84,22 +90,30 @@ export async function POST(req: NextRequest) {
     const { schoolId } = auth;
     const body = slotSchema.parse(await req.json());
 
-    let resolvedSectionId = body.sectionId || "";
-    if (!resolvedSectionId) {
-      if (!body.classId || !body.sectionName || !(await verifyClassInSchool(schoolId, body.classId))) {
-        return NextResponse.json({ error: "Select a valid class from your school." }, { status: 400 });
-      }
-      resolvedSectionId = await withTransaction(async (conn) =>
-        findOrCreateSection(conn, { schoolId, classId: body.classId!, sectionName: body.sectionName! })
-      );
+    if (body.classId && !(await verifyClassInSchool(schoolId, body.classId))) {
+      return NextResponse.json({ error: "Select a valid class from your school." }, { status: 400 });
     }
+
+    const { resolvedSectionId, resolvedSubjectId } = await withTransaction(async (conn) => {
+      let secId = body.sectionId || "";
+      if (!secId) {
+        const clsId = body.classId
+          ? body.classId
+          : await findOrCreateClass(conn, { schoolId, className: body.className! });
+        secId = await findOrCreateSection(conn, { schoolId, classId: clsId, sectionName: body.sectionName! });
+      }
+      const subId = body.subjectId
+        ? body.subjectId
+        : await findOrCreateSubject(conn, { schoolId, subjectName: body.subjectName! });
+      return { resolvedSectionId: secId, resolvedSubjectId: subId };
+    });
 
     const selection = await queryOne<RowDataPacket>(
       `SELECT s.id FROM sections s
        JOIN timetable_periods p ON p.school_id = s.school_id
        JOIN subjects sub ON sub.school_id = s.school_id
        WHERE s.id = ? AND p.id = ? AND sub.id = ? AND s.school_id = ?`,
-      [resolvedSectionId, body.periodId, body.subjectId, schoolId]
+      [resolvedSectionId, body.periodId, resolvedSubjectId, schoolId]
     );
     if (!selection) return NextResponse.json({ error: "Select a section, period and subject from your school." }, { status: 400 });
     if (body.staffId && !await queryOne<RowDataPacket>(
@@ -132,7 +146,7 @@ export async function POST(req: NextRequest) {
          subject_id = VALUES(subject_id),
          staff_id = VALUES(staff_id),
          room_no = VALUES(room_no)`,
-      [newId(), schoolId, resolvedSectionId, body.dayOfWeek, body.periodId, body.subjectId, body.staffId || null, body.roomNo || null]
+      [newId(), schoolId, resolvedSectionId, body.dayOfWeek, body.periodId, resolvedSubjectId, body.staffId || null, body.roomNo || null]
     );
     return NextResponse.json({ ok: true, sectionId: resolvedSectionId });
   } catch (err) {

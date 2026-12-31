@@ -4,7 +4,7 @@ import { RowDataPacket } from "mysql2/promise";
 import { apiError, logAudit, requireSchoolPerm } from "@/lib/auth";
 import { query, queryOne, withTransaction } from "@/lib/db";
 import { newId, todayISO } from "@/lib/format";
-import { findOrCreateSection, verifyClassInSchool } from "@/lib/sections";
+import { findOrCreateClass, findOrCreateSection, verifyClassInSchool } from "@/lib/sections";
 import { isoDate, optionalDate } from "@/lib/validation";
 
 const createStudentSchema = z
@@ -16,7 +16,8 @@ const createStudentSchema = z
     bloodGroup: z.string().max(10).optional().nullable(),
     address: z.string().max(400).optional().nullable(),
     admissionDate: isoDate.optional(),
-    classId: z.string().uuid("Select a class."),
+    classId: z.string().uuid("Select a class.").optional(),
+    className: z.string().trim().min(1, "Enter a class.").max(60, "Class name must be 60 characters or less.").optional(),
     sectionId: z.string().uuid("Select a section.").optional(),
     sectionName: z.string().trim().min(1, "Enter a section.").max(30, "Section name must be 30 characters or less.").optional(),
     rollNo: z.number().int().positive().optional().nullable(),
@@ -25,6 +26,10 @@ const createStudentSchema = z
     guardianPhone: z.string().min(6, "Guardian phone is required.").max(32),
     guardianEmail: z.string().email().optional().or(z.literal("")).nullable(),
     guardianRelation: z.string().max(40).optional(),
+  })
+  .refine((data) => Boolean(data.classId || data.className), {
+    message: "Enter a class.",
+    path: ["className"],
   })
   .refine((data) => Boolean(data.sectionId || data.sectionName), {
     message: "Enter a section.",
@@ -95,8 +100,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Date of birth cannot be in the future." }, { status: 400 });
     }
 
-    // Confirm class belongs to this school; if sectionId is provided, verify it belongs to this class
+    // Confirm class/section when UUIDs are supplied; free-text className/sectionName are auto-created inside the transaction.
     if (body.sectionId) {
+      if (!body.classId) {
+        return NextResponse.json({ error: "Select a matching class for the chosen section." }, { status: 400 });
+      }
       const secRow = await queryOne<RowDataPacket>(
         `SELECT s.id FROM sections s WHERE s.id = ? AND s.class_id = ? AND s.school_id = ? LIMIT 1`,
         [body.sectionId, body.classId, schoolId]
@@ -104,7 +112,7 @@ export async function POST(req: NextRequest) {
       if (!secRow) {
         return NextResponse.json({ error: "Selected class/section was not found in your school." }, { status: 400 });
       }
-    } else if (!(await verifyClassInSchool(schoolId, body.classId))) {
+    } else if (body.classId && !(await verifyClassInSchool(schoolId, body.classId))) {
       return NextResponse.json({ error: "Selected class was not found in your school." }, { status: 400 });
     }
 
@@ -115,11 +123,17 @@ export async function POST(req: NextRequest) {
 
     const studentId = await withTransaction(async (conn) => {
       const sid = newId();
+      const resolvedClassId = body.classId
+        ? body.classId
+        : await findOrCreateClass(conn, {
+            schoolId,
+            className: body.className!,
+          });
       const resolvedSectionId = body.sectionId
         ? body.sectionId
         : await findOrCreateSection(conn, {
             schoolId,
-            classId: body.classId,
+            classId: resolvedClassId,
             sectionName: body.sectionName!,
           });
       await conn.execute(
@@ -135,7 +149,7 @@ export async function POST(req: NextRequest) {
           body.bloodGroup || null,
           body.address || null,
           body.admissionDate || todayISO(),
-          body.classId,
+          resolvedClassId,
           resolvedSectionId,
           body.rollNo ?? null,
           ayRow?.id || null,
@@ -175,7 +189,7 @@ export async function POST(req: NextRequest) {
         await conn.execute(
           `INSERT INTO enrolments (id, school_id, student_id, academic_year_id, class_id, section_id, roll_no, status)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`,
-          [newId(), schoolId, sid, ayRow.id, body.classId, resolvedSectionId, body.rollNo ?? null]
+          [newId(), schoolId, sid, ayRow.id, resolvedClassId, resolvedSectionId, body.rollNo ?? null]
         );
       }
       return sid;

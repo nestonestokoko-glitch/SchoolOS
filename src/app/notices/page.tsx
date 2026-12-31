@@ -17,7 +17,7 @@ export default function NoticesPage() {
   const { can, toast, refreshMe } = useApp();
   const [data, setData] = useState<NoticesData | null>(null);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ title: "", body: "", audience: "all", targetClassId: "" });
+  const [form, setForm] = useState({ title: "", body: "", audience: "all", targetClassName: "" });
 
   const load = useCallback(async () => {
     const res = await fetch("/api/v1/notices", { cache: "no-store" });
@@ -30,16 +30,29 @@ export default function NoticesPage() {
 
   async function publish(e: React.FormEvent) {
     e.preventDefault();
+    const rawAud = form.audience.trim().toLowerCase();
+    const audience = ["all", "parents", "teachers", "students", "class"].includes(rawAud) ? rawAud : "all";
+    const matchedClass = audience === "class"
+      ? data?.classes.find((c) => c.name.toLowerCase() === form.targetClassName.trim().toLowerCase())
+      : null;
+    if (audience === "class" && !matchedClass) {
+      return toast("Enter a valid class name from your school.", "error");
+    }
     const res = await fetch("/api/v1/notices", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify({
+        title: form.title,
+        body: form.body,
+        audience,
+        targetClassId: matchedClass?.id || null,
+      }),
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return toast(j.error || "Could not publish notice", "error");
     toast("Notice published & in-app alerts sent!");
     setOpen(false);
-    setForm({ title: "", body: "", audience: "all", targetClassId: "" });
+    setForm({ title: "", body: "", audience: "all", targetClassName: "" });
     void load();
     void refreshMe();
   }
@@ -114,18 +127,38 @@ export default function NoticesPage() {
       <Modal open={open} title="Publish Announcement" onClose={() => setOpen(false)}>
         <form onSubmit={publish} className="space-y-4">
           <input required className="input-light" placeholder="Notice title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-          <select aria-label="Notice audience" className="input-light" value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value })}>
-            <option value="all">Everyone (All roles)</option>
-            <option value="parents">Parents only</option>
-            <option value="teachers">Teachers only</option>
-            <option value="students">Students only</option>
-            <option value="class">Specific class</option>
-          </select>
-          {form.audience === "class" && (
-            <select aria-label="Target class" required className="input-light" value={form.targetClassId} onChange={(e) => setForm({ ...form, targetClassId: e.target.value })}>
-              <option value="">Choose class…</option>
-              {data?.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+          <div>
+            <input
+              aria-label="Notice audience"
+              list="notice-audience-options"
+              className="input-light"
+              placeholder="Audience (all, parents, teachers, students, class)"
+              value={form.audience}
+              onChange={(e) => setForm({ ...form, audience: e.target.value })}
+            />
+            <datalist id="notice-audience-options">
+              <option value="all" />
+              <option value="parents" />
+              <option value="teachers" />
+              <option value="students" />
+              <option value="class" />
+            </datalist>
+          </div>
+          {form.audience.trim().toLowerCase() === "class" && (
+            <div>
+              <input
+                aria-label="Target class"
+                list="notice-class-options"
+                required
+                className="input-light"
+                placeholder="Class (e.g. Class 5)"
+                value={form.targetClassName}
+                onChange={(e) => setForm({ ...form, targetClassName: e.target.value })}
+              />
+              <datalist id="notice-class-options">
+                {data?.classes.map((c) => <option key={c.id} value={c.name} />)}
+              </datalist>
+            </div>
           )}
           <textarea required rows={5} className="input-light" placeholder="Write the full announcement clearly…" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
           <div className="flex justify-end gap-2">

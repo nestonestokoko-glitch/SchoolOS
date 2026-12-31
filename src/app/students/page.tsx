@@ -30,7 +30,7 @@ export default function StudentsPage() {
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [opts, setOpts] = useState<AcademicOpt>({ classes: [], sections: [] });
   const [search, setSearch] = useState("");
-  const [classId, setClassId] = useState("");
+  const [classNameFilter, setClassNameFilter] = useState("");
   const [status, setStatus] = useState("active");
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState("");
@@ -50,7 +50,7 @@ export default function StudentsPage() {
     dob: "",
     gender: "Male",
     bloodGroup: "",
-    classId: "",
+    className: "",
     sectionName: "",
     rollNo: "",
     penNo: "",
@@ -60,11 +60,30 @@ export default function StudentsPage() {
     address: "",
   });
 
+  const matchedFilterClass = opts.classes.find(
+    (c) => c.name.toLowerCase() === classNameFilter.trim().toLowerCase()
+  );
+  const normalizedStatus = ["active", "transferred", "archived", "all"].includes(status.trim().toLowerCase())
+    ? status.trim().toLowerCase()
+    : "all";
+
   const load = useCallback(async () => {
     const request = ++listRequest.current;
     setLoading(true);
     setListError("");
-    const qs = new URLSearchParams({ status, ...(search ? { q: search } : {}), ...(classId ? { classId } : {}) });
+    const trimmedClass = classNameFilter.trim();
+    if (trimmedClass && !matchedFilterClass) {
+      if (request === listRequest.current) {
+        setStudents([]);
+        setLoading(false);
+      }
+      return;
+    }
+    const qs = new URLSearchParams({
+      status: normalizedStatus,
+      ...(search ? { q: search } : {}),
+      ...(matchedFilterClass ? { classId: matchedFilterClass.id } : {}),
+    });
     try {
       const res = await fetch(`/api/v1/students?${qs}`, { cache: "no-store" });
       const data = await res.json();
@@ -75,7 +94,7 @@ export default function StudentsPage() {
     } finally {
       if (request === listRequest.current) setLoading(false);
     }
-  }, [status, search, classId]);
+  }, [normalizedStatus, search, classNameFilter, matchedFilterClass]);
 
   useEffect(() => {
     void load();
@@ -92,10 +111,6 @@ export default function StudentsPage() {
         if (!res.ok) throw new Error(data.error || "Could not load classes and sections.");
         if (controller.signal.aborted) return;
         setOpts({ classes: data.classes || [], sections: data.sections || [] });
-        setForm((prev) => {
-          const validClass = data.classes?.some((c: AcademicOpt["classes"][number]) => c.id === prev.classId);
-          return { ...prev, classId: validClass ? prev.classId : "" };
-        });
       } catch (error) {
         if (!controller.signal.aborted) {
           setOpts({ classes: [], sections: [] });
@@ -115,13 +130,19 @@ export default function StudentsPage() {
     }
   }, [can]);
 
-  const sectionsForClass = opts.sections.filter((s) => s.class_id === form.classId);
+  const matchedFormClass = opts.classes.find(
+    (c) => c.name.toLowerCase() === form.className.trim().toLowerCase()
+  );
+  const sectionsForClass = matchedFormClass
+    ? opts.sections.filter((s) => s.class_id === matchedFormClass.id)
+    : [];
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
+    const className = form.className.trim();
     const sectionName = form.sectionName.trim();
-    if (saving || !form.classId || !sectionName) {
-      return toast("Select a class and enter a section.", "error");
+    if (saving || !className || !sectionName) {
+      return toast("Enter a class and a section.", "error");
     }
     setSaving(true);
     try {
@@ -130,7 +151,9 @@ export default function StudentsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          className,
           sectionName,
+          ...(matchedFormClass ? { classId: matchedFormClass.id } : {}),
           rollNo: form.rollNo ? Number(form.rollNo) : null,
         }),
       });
@@ -138,7 +161,7 @@ export default function StudentsPage() {
       if (!res.ok) return toast(data.error || "Failed to add student", "error");
       toast("Student added successfully");
       setAddOpen(false);
-      setForm((f) => ({ ...f, admissionNo: "", fullName: "", dob: "", classId: "", sectionName: "", rollNo: "", penNo: "", guardianName: "", guardianPhone: "", address: "" }));
+      setForm((f) => ({ ...f, admissionNo: "", fullName: "", dob: "", className: "", sectionName: "", rollNo: "", penNo: "", guardianName: "", guardianPhone: "", address: "" }));
       void load();
     } catch {
       toast("Could not save the student. Check your connection and try again.", "error");
@@ -204,7 +227,7 @@ export default function StudentsPage() {
       />
 
       {/* Filter Bar */}
-      <div className="card-light p-4 mb-5 grid sm:grid-cols-[1fr_200px_160px] gap-3">
+      <div className="card-light p-4 mb-5 grid sm:grid-cols-[1fr_200px_170px] gap-3">
         <div className="relative flex items-center">
           <Search className="w-4 h-4 text-ink-muted48 absolute left-3.5" />
           <input
@@ -214,18 +237,37 @@ export default function StudentsPage() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <select className="input-light" value={classId} onChange={(e) => setClassId(e.target.value)}>
-          <option value="">All classes</option>
-          {opts.classes.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
-        <select className="input-light" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="active">Active</option>
-          <option value="transferred">Transferred</option>
-          <option value="archived">Archived</option>
-          <option value="all">All statuses</option>
-        </select>
+        <div>
+          <input
+            aria-label="Filter by class"
+            list="student-filter-class-options"
+            className="input-light"
+            placeholder="All classes (e.g. Class 5)"
+            value={classNameFilter}
+            onChange={(e) => setClassNameFilter(e.target.value)}
+          />
+          <datalist id="student-filter-class-options">
+            {opts.classes.map((c) => (
+              <option key={c.id} value={c.name} />
+            ))}
+          </datalist>
+        </div>
+        <div>
+          <input
+            aria-label="Filter by status"
+            list="student-filter-status-options"
+            className="input-light"
+            placeholder="Status (active / all)"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          />
+          <datalist id="student-filter-status-options">
+            <option value="active" />
+            <option value="transferred" />
+            <option value="archived" />
+            <option value="all" />
+          </datalist>
+        </div>
       </div>
 
       {/* Table */}
@@ -309,20 +351,20 @@ export default function StudentsPage() {
             </div>
             <div>
               <label htmlFor="student-class" className="text-[12.5px] font-semibold text-ink-muted80">Class *</label>
-              <select
+              <input
                 id="student-class"
+                type="text"
+                list="student-class-options"
                 required
-                disabled={optionsLoading || !!optionsError || !opts.classes.length}
+                maxLength={60}
                 className="input-light mt-1"
-                value={form.classId}
-                onChange={(e) => {
-                  const cid = e.target.value;
-                  setForm((previous) => ({ ...previous, classId: cid }));
-                }}
-              >
-                <option value="">{optionsLoading ? "Loading classes…" : "Select a class"}</option>
-                {opts.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+                placeholder="e.g. Class 1, Class 5, Class 10"
+                value={form.className}
+                onChange={(e) => setForm((previous) => ({ ...previous, className: e.target.value }))}
+              />
+              <datalist id="student-class-options">
+                {opts.classes.map((c) => <option key={c.id} value={c.name} />)}
+              </datalist>
             </div>
             <div>
               <label htmlFor="student-section" className="text-[12.5px] font-semibold text-ink-muted80">Section *</label>
@@ -342,7 +384,7 @@ export default function StudentsPage() {
                 {sectionsForClass.map((s) => <option key={s.id} value={s.name} />)}
               </datalist>
               <p id="student-section-help" className="mt-1 text-[12px] text-ink-muted60">
-                Type any section name (for example A, B, C, D). New sections are created automatically.
+                Type any class and section name. New ones are created automatically.
               </p>
             </div>
             <div>
@@ -363,22 +405,31 @@ export default function StudentsPage() {
             </div>
             <div>
               <label htmlFor="student-relation" className="text-[12.5px] font-semibold text-ink-muted80">Relationship</label>
-              <select id="student-relation" className="input-light mt-1" value={form.guardianRelation} onChange={(e) => setForm({ ...form, guardianRelation: e.target.value })}>
-                <option>Father</option>
-                <option>Mother</option>
-                <option>Guardian</option>
-              </select>
+              <input
+                id="student-relation"
+                type="text"
+                list="student-relation-options"
+                maxLength={40}
+                className="input-light mt-1"
+                placeholder="e.g. Father, Mother, Guardian"
+                value={form.guardianRelation}
+                onChange={(e) => setForm({ ...form, guardianRelation: e.target.value })}
+              />
+              <datalist id="student-relation-options">
+                <option value="Father" />
+                <option value="Mother" />
+                <option value="Guardian" />
+              </datalist>
             </div>
             <div>
               <label className="text-[12.5px] font-semibold text-ink-muted80">PEN / APAAR ID (optional)</label>
-              <input className="input-light mt-1" value={form.penNo} onChange={(e) => setForm({ ...form, penNo: e.target.value })} />
+              <input className="input-light mt-1" placeholder="e.g. 123456789012" value={form.penNo} onChange={(e) => setForm({ ...form, penNo: e.target.value })} />
             </div>
           </div>
           {optionsError && <div role="alert" className="text-[14px] text-red-700">{optionsError} <button type="button" className="underline" onClick={() => setOptionsRetry((n) => n + 1)}>Retry</button></div>}
-          {!optionsLoading && !optionsError && !opts.classes.length && <p role="status" className="text-[14px]">No classes are available. Create a class in Academics first. {can("academics.manage") && <Link href="/academics" className="underline">Open Academics</Link>}</p>}
           <div className="flex justify-end gap-2.5 pt-2">
             <button type="button" onClick={() => setAddOpen(false)} className="button-secondary">Cancel</button>
-            <button type="submit" disabled={saving || optionsLoading || !!optionsError || !form.classId || !form.sectionName.trim()} className="button-primary disabled:opacity-50 disabled:cursor-not-allowed">{saving ? "Saving…" : "Save student"}</button>
+            <button type="submit" disabled={saving || !form.className.trim() || !form.sectionName.trim()} className="button-primary disabled:opacity-50 disabled:cursor-not-allowed">{saving ? "Saving…" : "Save student"}</button>
           </div>
         </form>
       </Modal>

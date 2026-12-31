@@ -20,13 +20,17 @@ interface TTData {
 export default function TimetablePage() {
   const { can, toast } = useApp();
   const [data, setData] = useState<TTData | null>(null);
-  const [classId, setClassId] = useState("");
+  const [className, setClassName] = useState("");
   const [sectionName, setSectionName] = useState("");
   const initialized = useRef(false);
   const [slot, setSlot] = useState<{ dayOfWeek: number; periodId: string } | null>(null);
-  const [form, setForm] = useState({ subjectId: "", staffId: "", roomNo: "" });
+  const [form, setForm] = useState({ subjectName: "", teacherName: "", roomNo: "" });
 
-  const sectionsForClass = (data?.sections || []).filter((s) => s.class_id === classId);
+  const matchedClass = (data?.classes || []).find(
+    (c) => c.name.toLowerCase() === className.trim().toLowerCase()
+  );
+  const classId = matchedClass?.id || "";
+  const sectionsForClass = classId ? (data?.sections || []).filter((s) => s.class_id === classId) : [];
   const matchedSection = sectionsForClass.find(
     (s) => s.section_name.toLowerCase() === sectionName.trim().toLowerCase()
   );
@@ -38,7 +42,7 @@ export default function TimetablePage() {
     const tSecName = (target?.sectionName !== undefined ? target.sectionName : sectionName).trim();
     const qs = new URLSearchParams();
     if (tSecId) qs.set("sectionId", tSecId);
-    else if (initialized.current && (tClassId || tSecName)) {
+    else if (initialized.current && (tClassId || className.trim() || tSecName)) {
       if (tClassId) qs.set("classId", tClassId);
       if (tSecName) qs.set("sectionName", tSecName);
     }
@@ -51,14 +55,13 @@ export default function TimetablePage() {
       initialized.current = true;
       const firstSec = d.sections.find((s) => s.id === d.sectionId) || d.sections[0];
       if (firstSec) {
-        setClassId(firstSec.class_id);
+        setClassName(firstSec.class_name);
         setSectionName(firstSec.section_name);
       } else if (d.classes[0]) {
-        setClassId(d.classes[0].id);
+        setClassName(d.classes[0].name);
       }
     }
-    setForm((p) => ({ ...p, subjectId: p.subjectId || d.subjects[0]?.id || "" }));
-  }, [sectionId, classId, sectionName]);
+  }, [sectionId, classId, className, sectionName]);
 
   useEffect(() => {
     void load();
@@ -66,19 +69,24 @@ export default function TimetablePage() {
 
   async function saveSlot(e: React.FormEvent) {
     e.preventDefault();
-    const trimmed = sectionName.trim();
-    if (!slot || !classId || !trimmed) {
-      return toast("Select a class and enter a section first.", "error");
+    const trimmedClass = className.trim();
+    const trimmedSec = sectionName.trim();
+    const trimmedSubj = form.subjectName.trim();
+    if (!slot || !trimmedClass || !trimmedSec || !trimmedSubj) {
+      return toast("Enter a class, section, and subject first.", "error");
     }
+    const matchedTeacher = form.teacherName.trim()
+      ? data?.staff.find((st) => st.full_name.toLowerCase() === form.teacherName.trim().toLowerCase())
+      : null;
     const res = await fetch("/api/v1/timetable", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        ...(sectionId ? { sectionId } : { classId, sectionName: trimmed }),
+        ...(sectionId ? { sectionId } : { ...(classId ? { classId } : { className: trimmedClass }), sectionName: trimmedSec }),
         dayOfWeek: slot.dayOfWeek,
         periodId: slot.periodId,
-        subjectId: form.subjectId,
-        staffId: form.staffId || null,
+        subjectName: trimmedSubj,
+        staffId: matchedTeacher?.id || null,
         roomNo: form.roomNo || null,
       }),
     });
@@ -86,7 +94,8 @@ export default function TimetablePage() {
     if (!res.ok) return toast(j.error || "Conflict detected", "error");
     toast("Timetable slot saved");
     setSlot(null);
-    void load({ sectionId: j.sectionId || sectionId, classId, sectionName: trimmed });
+    setForm({ subjectName: "", teacherName: "", roomNo: "" });
+    void load({ sectionId: j.sectionId || sectionId, classId, sectionName: trimmedSec });
   }
 
   async function removeSlot(id: string) {
@@ -109,10 +118,20 @@ export default function TimetablePage() {
         subtitle="Automatically prevents assigning the same teacher to two different classes during the same period."
         actions={
           <>
-            <select aria-label="Class" className="input-light w-auto" value={classId} onChange={(e) => setClassId(e.target.value)}>
-              <option value="">Select class</option>
-              {data?.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            <div>
+              <input
+                aria-label="Class"
+                list="timetable-class-options"
+                maxLength={60}
+                className="input-light w-40"
+                placeholder="Class (e.g. Class 5)"
+                value={className}
+                onChange={(e) => setClassName(e.target.value)}
+              />
+              <datalist id="timetable-class-options">
+                {data?.classes.map((c) => <option key={c.id} value={c.name} />)}
+              </datalist>
+            </div>
             <input
               aria-label="Section"
               list="timetable-section-options"
@@ -190,13 +209,34 @@ export default function TimetablePage() {
 
       <Modal open={Boolean(slot)} title={`Assign Slot — ${slot ? dayName(slot.dayOfWeek) : ""}`} subtitle="Server checks teacher double-booking automatically." onClose={() => setSlot(null)}>
         <form onSubmit={saveSlot} className="space-y-4">
-          <select aria-label="Subject" required className="input-light" value={form.subjectId} onChange={(e) => setForm({ ...form, subjectId: e.target.value })}>
-            {data?.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-          <select aria-label="Teacher" className="input-light" value={form.staffId} onChange={(e) => setForm({ ...form, staffId: e.target.value })}>
-            <option value="">Teacher (optional)</option>
-            {data?.staff.map((st) => <option key={st.id} value={st.id}>{st.full_name}</option>)}
-          </select>
+          <div>
+            <input
+              aria-label="Subject"
+              list="timetable-subject-options"
+              required
+              maxLength={80}
+              className="input-light"
+              placeholder="Subject (e.g. Mathematics, Science)"
+              value={form.subjectName}
+              onChange={(e) => setForm({ ...form, subjectName: e.target.value })}
+            />
+            <datalist id="timetable-subject-options">
+              {data?.subjects.map((s) => <option key={s.id} value={s.name} />)}
+            </datalist>
+          </div>
+          <div>
+            <input
+              aria-label="Teacher"
+              list="timetable-teacher-options"
+              className="input-light"
+              placeholder="Teacher name (optional)"
+              value={form.teacherName}
+              onChange={(e) => setForm({ ...form, teacherName: e.target.value })}
+            />
+            <datalist id="timetable-teacher-options">
+              {data?.staff.map((st) => <option key={st.id} value={st.full_name} />)}
+            </datalist>
+          </div>
           <input className="input-light" placeholder="Room number (e.g. R-101)" value={form.roomNo} onChange={(e) => setForm({ ...form, roomNo: e.target.value })} />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setSlot(null)} className="button-secondary">Cancel</button>

@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Archive } from "lucide-react";
+import { Archive } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useApp } from "@/components/AppContext";
 import { PageHeader, StatusPill } from "@/components/UI";
@@ -85,10 +84,10 @@ export default function StudentDetailPage() {
 
   return (
     <AppShell>
-      <Link href="/students" className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-primary hover:underline mb-3">
-        <ArrowLeft className="w-4 h-4" /> Back to Students
-      </Link>
       <PageHeader
+        backHref="/students"
+        backLabel={tab !== "overview" ? "Back to Overview" : "Back to Students"}
+        onBack={tab !== "overview" ? () => setTab("overview") : undefined}
         eyebrow={`${s.admission_no} · ${s.class_name || "—"} ${s.section_name || ""}`}
         title={s.full_name}
         subtitle={`Roll ${s.roll_no ?? "—"} · Session ${s.academic_year_name || "Current"} · Admitted ${formatDate(s.admission_date)}`}

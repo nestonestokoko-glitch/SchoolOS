@@ -5,6 +5,7 @@ import { RowDataPacket } from "mysql2/promise";
 import { apiError, logAudit, requireSchoolPerm } from "@/lib/auth";
 import { execute, query, queryOne, withTransaction } from "@/lib/db";
 import { newId, parseGrade } from "@/lib/format";
+import { findOrCreateClass } from "@/lib/sections";
 
 export async function GET(req: NextRequest) {
   try {
@@ -113,7 +114,8 @@ const examActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_exam"),
     name: z.string().min(2).max(100),
-    classId: z.string().uuid(),
+    classId: z.string().uuid().optional(),
+    className: z.string().trim().min(1).max(60).optional(),
     examType: z.enum(["unit_test", "monthly_test", "half_yearly", "annual", "practical"]),
     startDate: optionalDate,
     subjectIds: z.array(z.string().uuid()).min(1, "Select at least one subject."),
@@ -188,13 +190,21 @@ export async function POST(req: NextRequest) {
     const { ctx, schoolId } = auth;
 
     if (body.action === "create_exam") {
-      const classRow = await queryOne<RowDataPacket>("SELECT id FROM classes WHERE id = ? AND school_id = ?", [body.classId, schoolId]);
+      if (!body.classId && !body.className) {
+        return NextResponse.json({ error: "Enter a class name." }, { status: 400 });
+      }
+      if (body.classId) {
+        const classRow = await queryOne<RowDataPacket>("SELECT id FROM classes WHERE id = ? AND school_id = ?", [body.classId, schoolId]);
+        if (!classRow) {
+          return NextResponse.json({ error: "Select a class and subjects from your school." }, { status: 400 });
+        }
+      }
       const subjects = [...new Set(body.subjectIds)];
       const subjectCount = await queryOne<RowDataPacket>(
         `SELECT COUNT(*) AS total FROM subjects WHERE school_id = ? AND id IN (${subjects.map(() => "?").join(",")})`,
         [schoolId, ...subjects]
       );
-      if (!classRow || Number(subjectCount?.total) !== subjects.length) {
+      if (Number(subjectCount?.total) !== subjects.length) {
         return NextResponse.json({ error: "Select a class and subjects from your school." }, { status: 400 });
       }
       const ay = await queryOne<RowDataPacket & { id: string }>(
@@ -204,11 +214,14 @@ export async function POST(req: NextRequest) {
       if (!ay) return NextResponse.json({ error: "Create an academic year first." }, { status: 400 });
 
       const examId = await withTransaction(async (conn) => {
+        const resolvedClassId = body.classId
+          ? body.classId
+          : await findOrCreateClass(conn, { schoolId, className: body.className! });
         const eid = newId();
         await conn.execute(
           `INSERT INTO exams (id, school_id, academic_year_id, class_id, name, exam_type, start_date, status)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'draft')`,
-          [eid, schoolId, ay.id, body.classId, body.name.trim(), body.examType, body.startDate || null]
+          [eid, schoolId, ay.id, resolvedClassId, body.name.trim(), body.examType, body.startDate || null]
         );
         for (const subId of body.subjectIds) {
           await conn.execute(

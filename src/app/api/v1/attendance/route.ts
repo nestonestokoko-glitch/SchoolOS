@@ -118,7 +118,7 @@ export async function GET(req: NextRequest) {
         )
       : [];
 
-    return NextResponse.json({ sections, sectionId: activeSectionId, date, holiday, session, students, logs });
+    return NextResponse.json({ classes, sections, sectionId: activeSectionId, date, holiday, session, students, logs });
   } catch (err) {
     return apiError(err);
   }
