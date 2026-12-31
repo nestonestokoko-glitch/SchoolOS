@@ -56,7 +56,7 @@ export function AndroidInstallPrompt() {
         </div>
         <p className="android-install-kicker">Your school, ready to go</p>
         <h2 id="android-install-title">Take SchoolOS with you.</h2>
-        <p id="android-install-copy">Open your school workspace on Android, with your school records stored on the device and available offline.</p>
+        <p id="android-install-copy">Run your school workspace on Android, even without internet. Its records stay on this device and do not sync with the web app.</p>
         <a className="android-install-download" href={releaseUrl}>
           Download the Android APK <ArrowDownToLine size={18} />
         </a>
